@@ -511,6 +511,24 @@ struct ContentView: View {
                     .foregroundStyle(.secondary)
             }
 
+            if !model.twitchIsConnected {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("ONE-TIME SETUP")
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .tracking(0.75)
+                    Text("1. Create a Public Twitch app.")
+                    Text("2. OAuth Redirect URL: https://localhost")
+                        .font(.system(size: 11, design: .monospaced))
+                    Text("3. Choose Chat Bot, click Create, then paste the Client ID below.")
+                    Text("No client secret is needed. Connect opens Twitch activation automatically.")
+                    Link("Open Twitch Developer Console", destination: URL(string: "https://dev.twitch.tv/console/apps/create")!)
+                }
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .padding(8)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+            }
+
             VStack(alignment: .leading, spacing: 6) {
                 Text("Client ID")
                     .font(.caption)
@@ -518,13 +536,6 @@ struct ContentView: View {
                 TextField("Public Twitch Client ID", text: twitchClientIDBinding)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 12, design: .monospaced))
-                HStack(spacing: 6) {
-                    Text("Required to start Twitch authorization.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                    Link("Create Twitch app", destination: URL(string: "https://dev.twitch.tv/console/apps")!)
-                        .font(.caption2)
-                }
             }
 
             VStack(alignment: .leading, spacing: 6) {
