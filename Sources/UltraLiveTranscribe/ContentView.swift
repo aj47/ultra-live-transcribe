@@ -432,7 +432,7 @@ struct ContentView: View {
                     Text("CO-HOST AGENT")
                         .font(.system(size: 12, weight: .semibold, design: .monospaced))
                         .tracking(0.9)
-                    Text("Analyzes the transcript every \(Int(model.coHostConfig.intervalSeconds))s via 9Router.")
+                    Text("Analyzes the transcript every \(Int(model.coHostConfig.intervalSeconds))s with the local Pi agent.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -441,33 +441,6 @@ struct ContentView: View {
                     .toggleStyle(.switch)
 
                 Divider()
-
-                VStack(alignment: .leading, spacing: 7) {
-                    Text("9Router URL")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    TextField("http://localhost:20128/v1", text: coHostBaseURLBinding)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 12, design: .monospaced))
-                }
-
-                VStack(alignment: .leading, spacing: 7) {
-                    Text("API Key")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    SecureField("Paste 9Router API key", text: coHostAPIKeyBinding)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 12, design: .monospaced))
-                }
-
-                VStack(alignment: .leading, spacing: 7) {
-                    Text("Model")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                    TextField("cheapseek", text: coHostModelBinding)
-                        .textFieldStyle(.roundedBorder)
-                        .font(.system(size: 12, design: .monospaced))
-                }
 
                 VStack(alignment: .leading, spacing: 7) {
                     settingLabel("Interval", value: "\(Int(model.coHostConfig.intervalSeconds))s")
@@ -500,12 +473,16 @@ struct ContentView: View {
 
                 Divider()
 
+                twitchChatSettings
+
+                Divider()
+
                 VStack(alignment: .leading, spacing: 4) {
-                    Text("STREAM CHAT BOT")
+                    Text("EXTERNAL CHAT BOT (SSE)")
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
                         .tracking(0.85)
                         .foregroundStyle(.secondary)
-                    Text("Subscribe to the SSE feed below to post co-host questions into your chat:")
+                    Text("For external bots or custom integrations, subscribe to the feed below:")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                     Text("http://127.0.0.1:7357/cohost-events")
@@ -519,7 +496,104 @@ struct ContentView: View {
             }
             .padding(18)
         }
-        .frame(width: 360, height: 580)
+        .frame(width: 380, height: 720)
+    }
+
+    private var twitchChatSettings: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("TWITCH CHAT")
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .tracking(0.85)
+                    .foregroundStyle(.secondary)
+                Text("Post the latest co-host question directly to Twitch chat.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Client ID")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                TextField("Public Twitch Client ID", text: twitchClientIDBinding)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 12, design: .monospaced))
+            }
+
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Channel login")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                TextField("your_channel", text: twitchChannelBinding)
+                    .textFieldStyle(.roundedBorder)
+                    .font(.system(size: 12, design: .monospaced))
+                Text("Leave blank to post to the authorized account’s channel.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            Toggle("Post questions to Twitch", isOn: twitchPostQuestionsBinding)
+                .toggleStyle(.switch)
+
+            HStack(spacing: 8) {
+                if model.twitchIsConnected {
+                    Button("Disconnect") {
+                        model.disconnectTwitch()
+                    }
+                    .buttonStyle(.bordered)
+                } else {
+                    Button {
+                        Task { await model.connectTwitch() }
+                    } label: {
+                        Label(
+                            model.twitchConnectionState == .connecting
+                                ? "Connecting…"
+                                : "Connect Twitch",
+                            systemImage: "link"
+                        )
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.twitchChatConfig.clientID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                }
+                Spacer()
+                Text("1 question / 30s max")
+                    .font(.caption2.monospaced())
+                    .foregroundStyle(.secondary)
+            }
+
+            Label(
+                model.twitchConnectionState.displayText,
+                systemImage: model.twitchIsConnected ? "checkmark.circle.fill" : "info.circle"
+            )
+            .font(.caption2)
+            .foregroundStyle(model.twitchIsConnected ? signalGreen : .secondary)
+            .lineLimit(2)
+
+            if let code = model.twitchAuthorizationCode {
+                VStack(alignment: .leading, spacing: 5) {
+                    Text("Enter this code at twitch.tv/activate:")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    HStack {
+                        Text(code)
+                            .font(.system(size: 18, weight: .semibold, design: .monospaced))
+                            .textSelection(.enabled)
+                        Spacer()
+                        Button("Open") {
+                            model.openTwitchAuthorizationPage()
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+                .padding(8)
+                .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 6))
+            }
+
+            Text(model.twitchPublisherDetail)
+                .font(.caption2)
+                .foregroundStyle(model.twitchPublisherStatus.lastError == nil ? .secondary : signalRed)
+                .lineLimit(2)
+        }
     }
 
     private func controlField<Content: View>(
@@ -672,45 +746,6 @@ struct ContentView: View {
         )
     }
 
-    private var coHostBaseURLBinding: Binding<String> {
-        Binding(
-            get: { model.coHostConfig.baseURL },
-            set: { model.coHostConfig = CoHostConfig(
-                baseURL: $0,
-                apiKey: model.coHostConfig.apiKey,
-                model: model.coHostConfig.model,
-                intervalSeconds: model.coHostConfig.intervalSeconds,
-                enabled: model.coHostConfig.enabled
-            )}
-        )
-    }
-
-    private var coHostAPIKeyBinding: Binding<String> {
-        Binding(
-            get: { model.coHostConfig.apiKey },
-            set: { model.coHostConfig = CoHostConfig(
-                baseURL: model.coHostConfig.baseURL,
-                apiKey: $0,
-                model: model.coHostConfig.model,
-                intervalSeconds: model.coHostConfig.intervalSeconds,
-                enabled: model.coHostConfig.enabled
-            )}
-        )
-    }
-
-    private var coHostModelBinding: Binding<String> {
-        Binding(
-            get: { model.coHostConfig.model },
-            set: { model.coHostConfig = CoHostConfig(
-                baseURL: model.coHostConfig.baseURL,
-                apiKey: model.coHostConfig.apiKey,
-                model: $0,
-                intervalSeconds: model.coHostConfig.intervalSeconds,
-                enabled: model.coHostConfig.enabled
-            )}
-        )
-    }
-
     private var coHostIntervalBinding: Binding<Double> {
         Binding(
             get: { model.coHostConfig.intervalSeconds },
@@ -753,6 +788,41 @@ struct ContentView: View {
                 positionX: model.coHostStyle.positionX,
                 positionY: model.coHostStyle.positionY,
                 visible: $0
+            )}
+        )
+    }
+
+    // MARK: - Twitch bindings
+
+    private var twitchClientIDBinding: Binding<String> {
+        Binding(
+            get: { model.twitchChatConfig.clientID },
+            set: { model.twitchChatConfig = TwitchChatConfig(
+                clientID: $0,
+                channelLogin: model.twitchChatConfig.channelLogin,
+                postQuestions: model.twitchChatConfig.postQuestions
+            )}
+        )
+    }
+
+    private var twitchChannelBinding: Binding<String> {
+        Binding(
+            get: { model.twitchChatConfig.channelLogin },
+            set: { model.twitchChatConfig = TwitchChatConfig(
+                clientID: model.twitchChatConfig.clientID,
+                channelLogin: $0,
+                postQuestions: model.twitchChatConfig.postQuestions
+            )}
+        )
+    }
+
+    private var twitchPostQuestionsBinding: Binding<Bool> {
+        Binding(
+            get: { model.twitchChatConfig.postQuestions },
+            set: { model.twitchChatConfig = TwitchChatConfig(
+                clientID: model.twitchChatConfig.clientID,
+                channelLogin: model.twitchChatConfig.channelLogin,
+                postQuestions: $0
             )}
         )
     }

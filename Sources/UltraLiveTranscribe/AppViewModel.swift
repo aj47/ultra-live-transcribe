@@ -71,6 +71,7 @@ final class AppViewModel: ObservableObject {
         static let overlayStyle = "overlayStyle"
         static let coHostConfig = "coHostConfig"
         static let coHostStyle = "coHostStyle"
+        static let twitchChatConfig = "twitchChatConfig"
     }
 
     @Published private(set) var sources: [AudioSourceDescriptor] = []
@@ -89,7 +90,32 @@ final class AppViewModel: ObservableObject {
             }
         }
     }
+    @Published var twitchChatConfig: TwitchChatConfig {
+        didSet {
+            if let data = try? JSONEncoder().encode(twitchChatConfig) {
+                defaults.set(data, forKey: PreferenceKey.twitchChatConfig)
+            }
+            let destinationChanged = oldValue.clientID != twitchChatConfig.clientID
+                || oldValue.channelLogin != twitchChatConfig.channelLogin
+            if destinationChanged {
+                twitchAuthorizationTask?.cancel()
+                twitchAuthorizationTask = nil
+                twitchTokens = nil
+                twitchSender = nil
+                twitchBroadcaster = nil
+                twitchConnectionState = .disconnected
+                Task { await twitchQuestionPublisher.reset() }
+            }
+            Task {
+                await twitchQuestionPublisher.setEnabled(
+                    twitchChatConfig.postQuestions && twitchConnectionState.isConnected
+                )
+            }
+        }
+    }
     @Published private(set) var latestCoHostSnapshot: CoHostSnapshot?
+    @Published private(set) var twitchConnectionState: TwitchConnectionState = .disconnected
+    @Published private(set) var twitchPublisherStatus = TwitchPublisherStatus()
     @Published var selectedSourceID = "" {
         didSet {
             guard selectedSourceID != oldValue,
@@ -129,6 +155,9 @@ final class AppViewModel: ObservableObject {
     private let engine: LiveTranscriptionEngine
     private let overlayServer: OverlayServer
     private let coHostAgent: CoHostAgent
+    private let twitchClient: TwitchChatClient
+    private let twitchTokenStore: TwitchTokenStore
+    private let twitchQuestionPublisher: TwitchQuestionPublisher
     private let committedTextLock = OSAllocatedUnfairLock(initialState: "")
     private let parakeetRecognizer = ParakeetRecognizer()
     private let demoRecognizer = DemoRecognizer()
@@ -138,6 +167,10 @@ final class AppViewModel: ObservableObject {
     private var isShuttingDown = false
     private var isApplyingDeviceDecision = false
     private var latestEvent: TranscriptEvent
+    private var twitchTokens: TwitchTokens?
+    private var twitchSender: TwitchUser?
+    private var twitchBroadcaster: TwitchUser?
+    private var twitchAuthorizationTask: Task<Void, Never>?
 
     init(
         demoMode: Bool,
@@ -159,6 +192,11 @@ final class AppViewModel: ObservableObject {
             ?? UserDefaultsDeviceSelectionStore(defaults: defaults)
         self.engine = engine
         self.overlayServer = overlayServer
+        self.twitchClient = TwitchChatClient()
+        self.twitchTokenStore = TwitchTokenStore()
+        self.twitchQuestionPublisher = TwitchQuestionPublisher(
+            cooldownSeconds: TwitchChatConfig.questionCooldownSeconds
+        )
 
         let savedCoHostConfig = defaults.data(forKey: PreferenceKey.coHostConfig)
             .flatMap { try? JSONDecoder().decode(CoHostConfig.self, from: $0) }
@@ -166,9 +204,13 @@ final class AppViewModel: ObservableObject {
         let savedCoHostStyle = defaults.data(forKey: PreferenceKey.coHostStyle)
             .flatMap { try? JSONDecoder().decode(CoHostStyle.self, from: $0) }
             ?? CoHostStyle()
+        let savedTwitchChatConfig = defaults.data(forKey: PreferenceKey.twitchChatConfig)
+            .flatMap { try? JSONDecoder().decode(TwitchChatConfig.self, from: $0) }
+            ?? TwitchChatConfig()
         self.coHostAgent = CoHostAgent(config: savedCoHostConfig)
         coHostConfig = savedCoHostConfig
         coHostStyle = savedCoHostStyle
+        twitchChatConfig = savedTwitchChatConfig
 
         latencyPreset = savedLatency
         overlayStyle = savedStyle
@@ -202,6 +244,27 @@ final class AppViewModel: ObservableObject {
         if sources.isEmpty { return "No Core Audio input device is currently available." }
         return "Choose a microphone or virtual input such as BlackHole 2ch."
     }
+    var twitchIsConnected: Bool { twitchConnectionState.isConnected }
+    var twitchAuthorizationCode: String? {
+        guard case let .authorizing(userCode, _) = twitchConnectionState else { return nil }
+        return userCode
+    }
+    var twitchAuthorizationURL: URL? {
+        guard case let .authorizing(_, verificationURI) = twitchConnectionState else { return nil }
+        return verificationURI
+    }
+    var twitchPublisherDetail: String {
+        if twitchPublisherStatus.isSending { return "Posting latest question…" }
+        if twitchPublisherStatus.hasPendingQuestion { return "Question queued for the next 30-second slot." }
+        if let error = twitchPublisherStatus.lastError, !error.isEmpty { return error }
+        if let nextAllowedAt = twitchPublisherStatus.nextAllowedAt,
+           nextAllowedAt > Date() {
+            return "Chat cooldown active · max 1 question every 30s."
+        }
+        return twitchChatConfig.postQuestions
+            ? "Questions will post automatically when the co-host produces one."
+            : "Posting is off."
+    }
 
     func startServices() async {
         guard !servicesStarted, !isShuttingDown else { return }
@@ -226,11 +289,31 @@ final class AppViewModel: ObservableObject {
         // Register the transcript provider so the co-host agent can pull current text each tick.
         let lock = committedTextLock
         await coHostAgent.setTranscriptProvider { lock.withLock { $0 } }
+        await twitchQuestionPublisher.setStatusHandler { [weak self] status in
+            Task { @MainActor [weak self] in
+                self?.twitchPublisherStatus = status
+            }
+        }
+        await twitchQuestionPublisher.setSender { [weak self] message in
+            guard let self else { throw TwitchAPIError.notConnected }
+            try await self.sendTwitchQuestion(message)
+        }
+        Task { @MainActor [weak self] in
+            await self?.restoreTwitchSessionIfPossible()
+        }
         await coHostAgent.start { [weak self] snapshot in
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 latestCoHostSnapshot = snapshot
                 overlayServer.publishCoHost(snapshot, style: coHostStyle)
+                if twitchChatConfig.postQuestions, twitchConnectionState.isConnected {
+                    Task {
+                        await twitchQuestionPublisher.enqueue(
+                            question: snapshot.question,
+                            questionID: snapshot.id
+                        )
+                    }
+                }
             }
         }
 
@@ -310,12 +393,211 @@ final class AppViewModel: ObservableObject {
         isShuttingDown = true
         sourceObservation?.stop()
         sourceObservation = nil
+        twitchAuthorizationTask?.cancel()
+        twitchAuthorizationTask = nil
+        await twitchQuestionPublisher.reset()
         await coHostAgent.stop()
         await engine.shutdown()
         eventTask?.cancel()
         eventTask = nil
         await overlayServer.stop()
         overlayOnline = false
+    }
+
+    func connectTwitch() async {
+        twitchAuthorizationTask?.cancel()
+        twitchAuthorizationTask = nil
+
+        let clientID = twitchChatConfig.clientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clientID.isEmpty else {
+            twitchConnectionState = .error(TwitchAPIError.invalidClientID.localizedDescription)
+            return
+        }
+
+        twitchConnectionState = .connecting
+        if let storedTokens = twitchTokenStore.load(clientID: clientID) {
+            do {
+                try await establishTwitchSession(storedTokens, clientID: clientID)
+                return
+            } catch {
+                twitchTokenStore.delete(clientID: clientID)
+                twitchTokens = nil
+                twitchSender = nil
+                twitchBroadcaster = nil
+            }
+        }
+
+        do {
+            let authorization = try await twitchClient.beginDeviceAuthorization(clientID: clientID)
+            twitchConnectionState = .authorizing(
+                userCode: authorization.userCode,
+                verificationURI: authorization.verificationURI
+            )
+            NSWorkspace.shared.open(authorization.verificationURI)
+            twitchAuthorizationTask = Task { @MainActor [weak self] in
+                await self?.pollTwitchAuthorization(authorization, clientID: clientID)
+            }
+        } catch {
+            twitchConnectionState = .error(error.localizedDescription)
+        }
+    }
+
+    func disconnectTwitch() {
+        twitchAuthorizationTask?.cancel()
+        twitchAuthorizationTask = nil
+        let clientID = twitchChatConfig.clientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        twitchTokenStore.delete(clientID: clientID)
+        twitchTokens = nil
+        twitchSender = nil
+        twitchBroadcaster = nil
+        twitchConnectionState = .disconnected
+        Task { await twitchQuestionPublisher.reset() }
+    }
+
+    func openTwitchAuthorizationPage() {
+        guard let twitchAuthorizationURL else { return }
+        NSWorkspace.shared.open(twitchAuthorizationURL)
+    }
+
+    private func restoreTwitchSessionIfPossible() async {
+        let clientID = twitchChatConfig.clientID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !clientID.isEmpty,
+              let storedTokens = twitchTokenStore.load(clientID: clientID),
+              !isShuttingDown else { return }
+        twitchConnectionState = .connecting
+        do {
+            try await establishTwitchSession(storedTokens, clientID: clientID)
+        } catch {
+            twitchTokenStore.delete(clientID: clientID)
+            twitchTokens = nil
+            twitchSender = nil
+            twitchBroadcaster = nil
+            twitchConnectionState = .error("Reconnect Twitch to resume chat posting.")
+        }
+    }
+
+    private func pollTwitchAuthorization(
+        _ authorization: TwitchDeviceAuthorization,
+        clientID: String
+    ) async {
+        let deadline = Date().addingTimeInterval(authorization.expiresIn)
+        var interval = authorization.pollingInterval
+
+        while !Task.isCancelled, Date() < deadline {
+            do {
+                let tokens = try await twitchClient.pollDeviceAuthorization(
+                    clientID: clientID,
+                    deviceCode: authorization.deviceCode
+                )
+                try await establishTwitchSession(tokens, clientID: clientID)
+                twitchAuthorizationTask = nil
+                return
+            } catch let error as TwitchAPIError {
+                switch error {
+                case .authorizationPending:
+                    break
+                case .slowDown:
+                    interval += 5
+                default:
+                    twitchConnectionState = .error(error.localizedDescription)
+                    twitchAuthorizationTask = nil
+                    return
+                }
+            } catch {
+                twitchConnectionState = .error(error.localizedDescription)
+                twitchAuthorizationTask = nil
+                return
+            }
+
+            do {
+                try await Task.sleep(for: .seconds(interval))
+            } catch {
+                return
+            }
+        }
+
+        guard !Task.isCancelled else { return }
+        twitchConnectionState = .error(TwitchAPIError.deviceCodeExpired.localizedDescription)
+        twitchAuthorizationTask = nil
+    }
+
+    private func establishTwitchSession(
+        _ initialTokens: TwitchTokens,
+        clientID: String
+    ) async throws {
+        var tokens = initialTokens
+        let sender: TwitchUser
+        do {
+            sender = try await twitchClient.validate(
+                accessToken: tokens.accessToken,
+                clientID: clientID
+            )
+        } catch let error as TwitchAPIError where error.isUnauthorized {
+            tokens = try await twitchClient.refreshAccessToken(
+                clientID: clientID,
+                refreshToken: tokens.refreshToken
+            )
+            sender = try await twitchClient.validate(
+                accessToken: tokens.accessToken,
+                clientID: clientID
+            )
+        }
+
+        let channelLogin = twitchChatConfig.channelLogin
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let broadcaster: TwitchUser
+        if channelLogin.isEmpty {
+            broadcaster = sender
+        } else {
+            broadcaster = try await twitchClient.resolveChannel(
+                login: channelLogin,
+                accessToken: tokens.accessToken,
+                clientID: clientID
+            )
+        }
+
+        try twitchTokenStore.save(tokens, clientID: clientID)
+        twitchTokens = tokens
+        twitchSender = sender
+        twitchBroadcaster = broadcaster
+        twitchConnectionState = .connected(
+            sender: sender.displayName,
+            channel: broadcaster.displayName
+        )
+        await twitchQuestionPublisher.setEnabled(twitchChatConfig.postQuestions)
+    }
+
+    private func sendTwitchQuestion(_ message: String) async throws {
+        guard let tokens = twitchTokens,
+              let sender = twitchSender,
+              let broadcaster = twitchBroadcaster else {
+            throw TwitchAPIError.notConnected
+        }
+        let clientID = twitchChatConfig.clientID.trimmingCharacters(in: .whitespacesAndNewlines)
+
+        do {
+            try await twitchClient.sendChatMessage(
+                broadcasterID: broadcaster.id,
+                senderID: sender.id,
+                message: message,
+                accessToken: tokens.accessToken,
+                clientID: clientID
+            )
+        } catch let error as TwitchAPIError where error.isUnauthorized {
+            let refreshed = try await twitchClient.refreshAccessToken(
+                clientID: clientID,
+                refreshToken: tokens.refreshToken
+            )
+            try twitchTokenStore.save(refreshed, clientID: clientID)
+            twitchTokens = refreshed
+            try await twitchClient.sendChatMessage(
+                broadcasterID: broadcaster.id,
+                senderID: sender.id,
+                message: message,
+                accessToken: refreshed.accessToken,
+                clientID: clientID
+            )
+        }
     }
 
     func refreshSources() {
