@@ -517,7 +517,7 @@ struct ContentView: View {
                         .font(.system(size: 10, weight: .semibold, design: .monospaced))
                         .tracking(0.75)
                     Text("1. Create a Public Twitch app.")
-                    Text("2. OAuth Redirect URL: https://localhost")
+                    Text("2. Enter https://localhost, then click Add.")
                         .font(.system(size: 11, design: .monospaced))
                     Text("3. Choose Chat Bot, click Create, then paste the Client ID below.")
                     Text("No client secret is needed. Connect opens Twitch activation automatically.")
