@@ -1,0 +1,1049 @@
+import AppKit
+import SwiftUI
+import UltraLiveTranscribeCore
+
+struct ContentView: View {
+    @ObservedObject var model: AppViewModel
+    @State private var showingOverlaySettings = false
+    @State private var showingCoHostSettings = false
+
+    private let signalGreen = Color(red: 0.22, green: 0.78, blue: 0.48)
+    private let signalRed = Color(red: 0.92, green: 0.26, blue: 0.24)
+    private let warningAmber = Color(red: 0.96, green: 0.65, blue: 0.22)
+
+    var body: some View {
+        VStack(spacing: 0) {
+            header
+            Divider()
+            controls
+            modelPreparation
+            signalMeter
+            transcript
+            Divider()
+            footer
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .windowBackgroundColor))
+        .preferredColorScheme(.dark)
+        .alert("Ultra Live Transcribe", isPresented: $model.showingError) {
+            if model.permissionRecoveryAvailable {
+                Button("Open Microphone Settings") {
+                    model.openPrivacySettings()
+                    model.dismissError()
+                }
+            }
+            Button("OK", role: .cancel) { model.dismissError() }
+        } message: {
+            Text(model.errorMessage)
+        }
+    }
+
+    private var header: some View {
+        HStack(spacing: 14) {
+            VStack(alignment: .leading, spacing: 3) {
+                HStack(spacing: 8) {
+                    Text("ULTRA LIVE TRANSCRIBE")
+                        .font(.system(size: 13, weight: .semibold, design: .monospaced))
+                        .tracking(1.15)
+                    if model.demoMode {
+                        Text("DEMO")
+                            .font(.system(size: 9, weight: .bold, design: .monospaced))
+                            .padding(.horizontal, 5)
+                            .padding(.vertical, 2)
+                            .background(warningAmber.opacity(0.18), in: RoundedRectangle(cornerRadius: 3))
+                            .foregroundStyle(warningAmber)
+                    }
+                }
+                Text("On-device Parakeet · CPU + Neural Engine · no cloud")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+
+            Spacer(minLength: 12)
+            statusBadge
+            Label(
+                model.overlayOnline ? "OBS ONLINE" : "OBS OFFLINE",
+                systemImage: "dot.radiowaves.left.and.right"
+            )
+            .font(.system(size: 11, weight: .semibold, design: .monospaced))
+            .foregroundStyle(model.overlayOnline ? signalGreen : .secondary)
+            .help(model.overlayURL.absoluteString)
+            .accessibilityLabel(model.overlayOnline ? "OBS overlay online" : "OBS overlay offline")
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 13)
+    }
+
+    private var statusBadge: some View {
+        HStack(spacing: 7) {
+            Circle()
+                .fill(statusColor)
+                .frame(width: 8, height: 8)
+            Text(statusLabel)
+                .font(.system(size: 11, weight: .semibold, design: .monospaced))
+        }
+        .padding(.horizontal, 9)
+        .padding(.vertical, 5)
+        .background(Color.primary.opacity(0.06), in: RoundedRectangle(cornerRadius: 5))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Transcription status")
+        .accessibilityValue(statusLabel)
+    }
+
+    private var controls: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .top, spacing: 16) {
+                inputDeviceControl
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                latencyControl
+                    .frame(width: 224, alignment: .leading)
+                startStopButton
+                    .padding(.top, 17)
+            }
+
+            VStack(alignment: .leading, spacing: 12) {
+                inputDeviceControl
+                HStack(alignment: .bottom, spacing: 16) {
+                    latencyControl
+                    Spacer()
+                    startStopButton
+                }
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 15)
+        .padding(.bottom, 12)
+    }
+
+    private var inputDeviceControl: some View {
+        controlField("INPUT DEVICE") {
+            HStack(spacing: 7) {
+                Picker("Input device", selection: $model.selectedSourceID) {
+                    if model.hasMissingPersistedDevice {
+                        Text("Saved device — disconnected").tag(model.selectedSourceID)
+                        Divider()
+                    } else if model.sources.isEmpty {
+                        Text("No input devices found").tag("")
+                    }
+
+                    ForEach(model.sources) { source in
+                        Text(sourceMenuLabel(source)).tag(source.id)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.menu)
+                .frame(maxWidth: .infinity)
+                .disabled(model.isActive || model.demoMode || model.sources.isEmpty)
+                .accessibilityHint("Selects the microphone or virtual Core Audio input to transcribe")
+
+                Button {
+                    model.refreshSources()
+                } label: {
+                    Image(systemName: "arrow.clockwise")
+                }
+                .buttonStyle(.bordered)
+                .disabled(model.isActive || model.demoMode)
+                .help("Refresh input devices")
+                .accessibilityLabel("Refresh input devices")
+            }
+
+            Text(model.selectedSourceDetail)
+                .font(.caption2)
+                .foregroundStyle(model.hasMissingPersistedDevice ? warningAmber : .secondary)
+                .lineLimit(1)
+                .help(model.selectedSourceDetail)
+        }
+    }
+
+    private var latencyControl: some View {
+        controlField("LATENCY PROFILE") {
+            Picker("Latency profile", selection: $model.latencyPreset) {
+                ForEach(LatencyPreset.allCases) { preset in
+                    Text("\(preset.label) — \(preset.rawValue)").tag(preset)
+                }
+            }
+            .labelsHidden()
+            .pickerStyle(.menu)
+            .disabled(model.isActive)
+
+            Text(model.latencyPreset.detail)
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .help(model.latencyPreset.detail)
+        }
+    }
+
+    private var startStopButton: some View {
+        Button {
+            Task { await model.toggleTranscription() }
+        } label: {
+            Label(actionLabel, systemImage: actionIcon)
+                .frame(minWidth: 88)
+        }
+        .buttonStyle(.borderedProminent)
+        .tint(model.isActive ? signalRed : signalGreen)
+        .controlSize(.large)
+        .disabled(!model.canToggleTranscription)
+        .keyboardShortcut(.return, modifiers: [.command])
+        .help(model.isActive ? "Stop transcription (Command-Return)" : "Start transcription (Command-Return)")
+        .accessibilityHint(
+            model.event.state == .loadingModel
+                ? "Cancels model preparation"
+                : "Command-Return"
+        )
+    }
+
+    @ViewBuilder
+    private var modelPreparation: some View {
+        if model.event.state == .loadingModel {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Text(model.event.modelProgress?.detail ?? model.event.message ?? "Preparing local Parakeet model…")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Spacer()
+                    if let fraction = model.event.modelProgress?.fractionCompleted {
+                        Text(fraction, format: .percent.precision(.fractionLength(0)))
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                if let fraction = model.event.modelProgress?.fractionCompleted {
+                    ProgressView(value: fraction)
+                        .progressViewStyle(.linear)
+                } else {
+                    ProgressView()
+                        .progressViewStyle(.linear)
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 10)
+            .accessibilityElement(children: .combine)
+            .accessibilityLabel("Model preparation")
+        }
+    }
+
+    private var signalMeter: some View {
+        SignalMeterView(
+            model: model.levelMeter,
+            isCapturing: model.event.state == .capturing,
+            activeColor: signalGreen
+        )
+    }
+
+    private var transcript: some View {
+        TranscriptPanel(
+            model: model.transcriptPresentation,
+            demoMode: model.demoMode,
+            partialColor: NSColor(
+                red: 0.22,
+                green: 0.78,
+                blue: 0.48,
+                alpha: 0.72
+            )
+        )
+    }
+
+    private var footer: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: 10) {
+                footerStatus
+                Spacer(minLength: 8)
+                footerActions
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                footerStatus
+                HStack {
+                    Spacer()
+                    footerActions
+                }
+            }
+        }
+        .padding(.horizontal, 20)
+        .padding(.vertical, 10)
+    }
+
+    private var footerStatus: some View {
+        HStack(spacing: 10) {
+            Text(model.event.message ?? model.latencyPreset.detail)
+                .font(.caption)
+                .foregroundStyle(model.event.state == .error ? signalRed : .secondary)
+                .lineLimit(1)
+
+            if model.event.droppedAudio > 0 {
+                Label("\(model.event.droppedAudio) dropped", systemImage: "exclamationmark.triangle.fill")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(warningAmber)
+                    .help("Inference fell behind, so stale queued audio was discarded and the live phrase reset.")
+            }
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private var footerActions: some View {
+        HStack(spacing: 8) {
+            Button("Clear") { model.clearTranscript() }
+                .disabled(!model.hasTranscript)
+            Button("Copy") { model.copyTranscript() }
+                .disabled(!model.hasTranscript)
+                .help("Copy transcript")
+            Button {
+                model.copyOverlayURL()
+            } label: {
+                Label("OBS URL", systemImage: "link")
+            }
+            .help("Copy \(model.overlayURL.absoluteString)")
+            Button {
+                showingOverlaySettings.toggle()
+            } label: {
+                Label("Style", systemImage: "textformat.size")
+            }
+            .popover(isPresented: $showingOverlaySettings, arrowEdge: .bottom) {
+                overlaySettings
+            }
+            Button {
+                showingCoHostSettings.toggle()
+            } label: {
+                Label(model.coHostConfig.enabled ? "Co-host ON" : "Co-host", systemImage: "person.wave.2")
+            }
+            .popover(isPresented: $showingCoHostSettings, arrowEdge: .bottom) {
+                coHostSettings
+            }
+            Button {
+                model.openOverlay()
+            } label: {
+                Label("Preview", systemImage: "arrow.up.right.square")
+            }
+            .disabled(!model.overlayOnline)
+            .help("Open the transparent OBS overlay in a browser")
+        }
+    }
+
+    private var overlaySettings: some View {
+        VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("OBS OVERLAY")
+                    .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                    .tracking(0.9)
+                Text(model.overlayURL.absoluteString)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                    .textSelection(.enabled)
+            }
+
+            Divider()
+
+            // Position canvas — drag to reposition the caption box
+            VStack(alignment: .leading, spacing: 6) {
+                Text("Position")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                OverlayPositionCanvas(
+                    positionX: overlayPositionXBinding,
+                    positionY: overlayPositionYBinding,
+                    captionWidth: model.overlayStyle.captionWidth,
+                    lineCount: model.overlayStyle.lineCount
+                )
+                .frame(height: 130)
+                .clipShape(RoundedRectangle(cornerRadius: 5))
+            }
+
+            VStack(alignment: .leading, spacing: 7) {
+                settingLabel(
+                    "Width",
+                    value: Int((model.overlayStyle.captionWidth * 100).rounded()).formatted() + "%"
+                )
+                Slider(
+                    value: overlayCaptionWidthBinding,
+                    in: OverlayStyle.captionWidthRange,
+                    step: 0.01
+                )
+                .accessibilityLabel("Caption width")
+                .accessibilityValue(
+                    Int((model.overlayStyle.captionWidth * 100).rounded()).formatted() + " percent"
+                )
+            }
+
+            Divider()
+
+            Stepper(value: overlayLineCountBinding, in: OverlayStyle.lineRange) {
+                settingLabel("Lines", value: "\(model.overlayStyle.lineCount)")
+            }
+
+            VStack(alignment: .leading, spacing: 7) {
+                settingLabel("Font size", value: "\(model.overlayStyle.fontSize) px")
+                Slider(
+                    value: overlayFontSizeBinding,
+                    in: Double(OverlayStyle.fontSizeRange.lowerBound)...Double(OverlayStyle.fontSizeRange.upperBound),
+                    step: 1
+                )
+                .accessibilityLabel("Overlay font size")
+                .accessibilityValue("\(model.overlayStyle.fontSize) pixels")
+            }
+
+            VStack(alignment: .leading, spacing: 7) {
+                Text("Alignment")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Picker("Overlay alignment", selection: overlayAlignmentBinding) {
+                    ForEach(OverlayTextAlignment.allCases) { alignment in
+                        Text(alignment.label).tag(alignment)
+                    }
+                }
+                .labelsHidden()
+                .pickerStyle(.segmented)
+            }
+
+            VStack(alignment: .leading, spacing: 7) {
+                settingLabel(
+                    "Background",
+                    value: model.overlayStyle.backgroundOpacity.formatted(
+                        .percent.precision(.fractionLength(0))
+                    )
+                )
+                Slider(
+                    value: overlayBackgroundBinding,
+                    in: OverlayStyle.backgroundOpacityRange,
+                    step: 0.05
+                )
+                .accessibilityLabel("Overlay background opacity")
+                .accessibilityValue(
+                    model.overlayStyle.backgroundOpacity.formatted(
+                        .percent.precision(.fractionLength(0))
+                    )
+                )
+            }
+
+            Text("Changes are saved and sent to connected OBS Browser Sources immediately.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .padding(18)
+        .frame(width: 360)
+    }
+
+    private var coHostSettings: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("CO-HOST AGENT")
+                        .font(.system(size: 12, weight: .semibold, design: .monospaced))
+                        .tracking(0.9)
+                    Text("Analyzes the transcript every \(Int(model.coHostConfig.intervalSeconds))s via 9Router.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Toggle("Enable Co-host", isOn: coHostEnabledBinding)
+                    .toggleStyle(.switch)
+
+                Divider()
+
+                VStack(alignment: .leading, spacing: 7) {
+                    Text("9Router URL")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    TextField("http://localhost:20128/v1", text: coHostBaseURLBinding)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 12, design: .monospaced))
+                }
+
+                VStack(alignment: .leading, spacing: 7) {
+                    Text("API Key")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    SecureField("Paste 9Router API key", text: coHostAPIKeyBinding)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 12, design: .monospaced))
+                }
+
+                VStack(alignment: .leading, spacing: 7) {
+                    Text("Model")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    TextField("cheapseek", text: coHostModelBinding)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.system(size: 12, design: .monospaced))
+                }
+
+                VStack(alignment: .leading, spacing: 7) {
+                    settingLabel("Interval", value: "\(Int(model.coHostConfig.intervalSeconds))s")
+                    Slider(
+                        value: coHostIntervalBinding,
+                        in: 10...120,
+                        step: 5
+                    )
+                    .accessibilityLabel("Co-host analysis interval")
+                    .accessibilityValue("\(Int(model.coHostConfig.intervalSeconds)) seconds")
+                }
+
+                Divider()
+
+                VStack(alignment: .leading, spacing: 6) {
+                    Text("Panel Position")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    CoHostPositionCanvas(
+                        positionX: coHostPositionXBinding,
+                        positionY: coHostPositionYBinding
+                    )
+                    .frame(height: 130)
+                    .clipShape(RoundedRectangle(cornerRadius: 5))
+                }
+
+                Toggle("Panel Visible", isOn: coHostVisibleBinding)
+                    .toggleStyle(.switch)
+                    .font(.caption)
+
+                Divider()
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("STREAM CHAT BOT")
+                        .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                        .tracking(0.85)
+                        .foregroundStyle(.secondary)
+                    Text("Subscribe to the SSE feed below to post co-host questions into your chat:")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Text("http://127.0.0.1:7357/cohost-events")
+                        .font(.system(size: 11, design: .monospaced))
+                        .foregroundStyle(.primary)
+                        .textSelection(.enabled)
+                    Text("Each event is type \"cohost\" carrying JSON with snapshot.question.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            .padding(18)
+        }
+        .frame(width: 360, height: 580)
+    }
+
+    private func controlField<Content: View>(
+        _ label: String,
+        @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label)
+                .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                .tracking(0.85)
+                .foregroundStyle(.secondary)
+            content()
+        }
+    }
+
+    private func settingLabel(_ label: String, value: String) -> some View {
+        HStack {
+            Text(label)
+                .foregroundStyle(.secondary)
+            Spacer()
+            Text(value)
+                .monospacedDigit()
+        }
+        .font(.caption)
+    }
+
+    private func sourceMenuLabel(_ source: AudioSourceDescriptor) -> String {
+        guard let detail = source.detail, !detail.isEmpty else { return source.name }
+        return "\(source.name) — \(detail)"
+    }
+
+    private var actionLabel: String {
+        switch model.event.state {
+        case .loadingModel: "Cancel"
+        case .ready, .capturing: "Stop"
+        case .stopping: "Stopping"
+        case .idle, .error: "Start"
+        }
+    }
+
+    private var actionIcon: String {
+        switch model.event.state {
+        case .loadingModel: "xmark"
+        case .ready, .capturing, .stopping: "stop.fill"
+        case .idle, .error: "waveform"
+        }
+    }
+
+    private var statusColor: Color {
+        switch model.event.state {
+        case .capturing: signalRed
+        case .ready, .loadingModel, .stopping: warningAmber
+        case .error: signalRed
+        case .idle: .secondary.opacity(0.55)
+        }
+    }
+
+    private var statusLabel: String {
+        switch model.event.state {
+        case .idle: "IDLE"
+        case .loadingModel: "LOADING"
+        case .ready: "READY"
+        case .capturing: "LIVE"
+        case .stopping: "STOPPING"
+        case .error: "ERROR"
+        }
+    }
+
+    private var overlayLineCountBinding: Binding<Int> {
+        Binding(
+            get: { model.overlayStyle.lineCount },
+            set: { updateOverlayStyle(lineCount: $0) }
+        )
+    }
+
+    private var overlayFontSizeBinding: Binding<Double> {
+        Binding(
+            get: { Double(model.overlayStyle.fontSize) },
+            set: { updateOverlayStyle(fontSize: Int($0.rounded())) }
+        )
+    }
+
+    private var overlayAlignmentBinding: Binding<OverlayTextAlignment> {
+        Binding(
+            get: { model.overlayStyle.alignment },
+            set: { updateOverlayStyle(alignment: $0) }
+        )
+    }
+
+    private var overlayBackgroundBinding: Binding<Double> {
+        Binding(
+            get: { model.overlayStyle.backgroundOpacity },
+            set: { updateOverlayStyle(backgroundOpacity: $0) }
+        )
+    }
+
+    private var overlayPositionXBinding: Binding<Double> {
+        Binding(
+            get: { model.overlayStyle.positionX },
+            set: { updateOverlayStyle(positionX: $0) }
+        )
+    }
+
+    private var overlayPositionYBinding: Binding<Double> {
+        Binding(
+            get: { model.overlayStyle.positionY },
+            set: { updateOverlayStyle(positionY: $0) }
+        )
+    }
+
+    private var overlayCaptionWidthBinding: Binding<Double> {
+        Binding(
+            get: { model.overlayStyle.captionWidth },
+            set: { updateOverlayStyle(captionWidth: $0) }
+        )
+    }
+
+    private func updateOverlayStyle(
+        lineCount: Int? = nil,
+        fontSize: Int? = nil,
+        alignment: OverlayTextAlignment? = nil,
+        backgroundOpacity: Double? = nil,
+        positionX: Double? = nil,
+        positionY: Double? = nil,
+        captionWidth: Double? = nil
+    ) {
+        model.overlayStyle = OverlayStyle(
+            lineCount: lineCount ?? model.overlayStyle.lineCount,
+            fontSize: fontSize ?? model.overlayStyle.fontSize,
+            alignment: alignment ?? model.overlayStyle.alignment,
+            backgroundOpacity: backgroundOpacity ?? model.overlayStyle.backgroundOpacity,
+            positionX: positionX ?? model.overlayStyle.positionX,
+            positionY: positionY ?? model.overlayStyle.positionY,
+            captionWidth: captionWidth ?? model.overlayStyle.captionWidth
+        )
+    }
+
+    // MARK: - Co-host bindings
+
+    private var coHostEnabledBinding: Binding<Bool> {
+        Binding(
+            get: { model.coHostConfig.enabled },
+            set: { model.coHostConfig = CoHostConfig(
+                baseURL: model.coHostConfig.baseURL,
+                apiKey: model.coHostConfig.apiKey,
+                model: model.coHostConfig.model,
+                intervalSeconds: model.coHostConfig.intervalSeconds,
+                enabled: $0
+            )}
+        )
+    }
+
+    private var coHostBaseURLBinding: Binding<String> {
+        Binding(
+            get: { model.coHostConfig.baseURL },
+            set: { model.coHostConfig = CoHostConfig(
+                baseURL: $0,
+                apiKey: model.coHostConfig.apiKey,
+                model: model.coHostConfig.model,
+                intervalSeconds: model.coHostConfig.intervalSeconds,
+                enabled: model.coHostConfig.enabled
+            )}
+        )
+    }
+
+    private var coHostAPIKeyBinding: Binding<String> {
+        Binding(
+            get: { model.coHostConfig.apiKey },
+            set: { model.coHostConfig = CoHostConfig(
+                baseURL: model.coHostConfig.baseURL,
+                apiKey: $0,
+                model: model.coHostConfig.model,
+                intervalSeconds: model.coHostConfig.intervalSeconds,
+                enabled: model.coHostConfig.enabled
+            )}
+        )
+    }
+
+    private var coHostModelBinding: Binding<String> {
+        Binding(
+            get: { model.coHostConfig.model },
+            set: { model.coHostConfig = CoHostConfig(
+                baseURL: model.coHostConfig.baseURL,
+                apiKey: model.coHostConfig.apiKey,
+                model: $0,
+                intervalSeconds: model.coHostConfig.intervalSeconds,
+                enabled: model.coHostConfig.enabled
+            )}
+        )
+    }
+
+    private var coHostIntervalBinding: Binding<Double> {
+        Binding(
+            get: { model.coHostConfig.intervalSeconds },
+            set: { model.coHostConfig = CoHostConfig(
+                baseURL: model.coHostConfig.baseURL,
+                apiKey: model.coHostConfig.apiKey,
+                model: model.coHostConfig.model,
+                intervalSeconds: $0,
+                enabled: model.coHostConfig.enabled
+            )}
+        )
+    }
+
+    private var coHostPositionXBinding: Binding<Double> {
+        Binding(
+            get: { model.coHostStyle.positionX },
+            set: { model.coHostStyle = CoHostStyle(
+                positionX: $0,
+                positionY: model.coHostStyle.positionY,
+                visible: model.coHostStyle.visible
+            )}
+        )
+    }
+
+    private var coHostPositionYBinding: Binding<Double> {
+        Binding(
+            get: { model.coHostStyle.positionY },
+            set: { model.coHostStyle = CoHostStyle(
+                positionX: model.coHostStyle.positionX,
+                positionY: $0,
+                visible: model.coHostStyle.visible
+            )}
+        )
+    }
+
+    private var coHostVisibleBinding: Binding<Bool> {
+        Binding(
+            get: { model.coHostStyle.visible },
+            set: { model.coHostStyle = CoHostStyle(
+                positionX: model.coHostStyle.positionX,
+                positionY: model.coHostStyle.positionY,
+                visible: $0
+            )}
+        )
+    }
+}
+
+/// A 16:9 drag canvas for repositioning the co-host panel (top-left anchor).
+private struct CoHostPositionCanvas: View {
+    @Binding var positionX: Double
+    @Binding var positionY: Double
+
+    private let panelW: CGFloat = 0.22
+    private let panelH: CGFloat = 0.14
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            let bw = panelW * w
+            let bh = panelH * h
+
+            ZStack(alignment: .topLeading) {
+                Color.black.opacity(0.82)
+                Canvas { ctx, size in
+                    var path = Path()
+                    path.move(to: CGPoint(x: size.width / 3, y: 0))
+                    path.addLine(to: CGPoint(x: size.width / 3, y: size.height))
+                    path.move(to: CGPoint(x: 2 * size.width / 3, y: 0))
+                    path.addLine(to: CGPoint(x: 2 * size.width / 3, y: size.height))
+                    path.move(to: CGPoint(x: 0, y: size.height / 3))
+                    path.addLine(to: CGPoint(x: size.width, y: size.height / 3))
+                    path.move(to: CGPoint(x: 0, y: 2 * size.height / 3))
+                    path.addLine(to: CGPoint(x: size.width, y: 2 * size.height / 3))
+                    ctx.stroke(path, with: .color(.white.opacity(0.07)), lineWidth: 0.5)
+                }
+                let boxX = CGFloat(positionX) * w
+                let boxY = CGFloat(positionY) * h
+                RoundedRectangle(cornerRadius: 3)
+                    .fill(Color.green.opacity(0.20))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 3)
+                            .strokeBorder(Color.green.opacity(0.80), lineWidth: 1.5)
+                    )
+                    .frame(width: max(8, bw), height: max(4, bh))
+                    .offset(
+                        x: max(0, min(boxX, w - max(8, bw))),
+                        y: max(0, min(boxY, h - max(4, bh)))
+                    )
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        positionX = max(0, min(value.location.x / w, 1 - panelW))
+                        positionY = max(0, min(value.location.y / h, 1 - panelH))
+                    }
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 5)
+                    .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
+            )
+        }
+        .aspectRatio(16 / 9, contentMode: .fit)
+    }
+}
+
+/// A 16:9 drag canvas for repositioning the OBS caption box.
+private struct OverlayPositionCanvas: View {
+    @Binding var positionX: Double   // 0–1, horizontal center of box
+    @Binding var positionY: Double   // 0–1, vertical anchor (bottom of box)
+    let captionWidth: Double
+    let lineCount: Int
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = geo.size.width
+            let h = geo.size.height
+            // Approximate box dimensions proportional to canvas size
+            let bw = CGFloat(captionWidth) * w
+            let bh = CGFloat(lineCount) * h * 0.095
+
+            ZStack(alignment: .topLeading) {
+                // Simulated OBS scene background
+                Color.black.opacity(0.82)
+
+                // Subtle rule-of-thirds grid
+                Canvas { ctx, size in
+                    var path = Path()
+                    path.move(to: CGPoint(x: size.width / 3, y: 0))
+                    path.addLine(to: CGPoint(x: size.width / 3, y: size.height))
+                    path.move(to: CGPoint(x: 2 * size.width / 3, y: 0))
+                    path.addLine(to: CGPoint(x: 2 * size.width / 3, y: size.height))
+                    path.move(to: CGPoint(x: 0, y: size.height / 3))
+                    path.addLine(to: CGPoint(x: size.width, y: size.height / 3))
+                    path.move(to: CGPoint(x: 0, y: 2 * size.height / 3))
+                    path.addLine(to: CGPoint(x: size.width, y: 2 * size.height / 3))
+                    ctx.stroke(path, with: .color(.white.opacity(0.07)), lineWidth: 0.5)
+                }
+
+                // Caption box indicator — bottom-center anchored at (positionX, positionY)
+                let boxX = CGFloat(positionX) * w - bw / 2
+                let boxY = CGFloat(positionY) * h - bh
+                RoundedRectangle(cornerRadius: 3)
+                    .fill(Color.blue.opacity(0.20))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 3)
+                            .strokeBorder(Color.blue.opacity(0.80), lineWidth: 1.5)
+                    )
+                    .frame(width: max(8, bw), height: max(4, bh))
+                    .offset(
+                        x: max(0, min(boxX, w - max(8, bw))),
+                        y: max(0, min(boxY, h - max(4, bh)))
+                    )
+            }
+            .contentShape(Rectangle())
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        let rawX = value.location.x / w
+                        let rawY = value.location.y / h
+                        positionX = max(0, min(rawX, 1))
+                        // Keep bottom of box from leaving the canvas
+                        let minY = bh / h
+                        positionY = max(minY, min(rawY, 1))
+                    }
+            )
+            .overlay(
+                RoundedRectangle(cornerRadius: 5)
+                    .strokeBorder(Color.white.opacity(0.10), lineWidth: 1)
+            )
+        }
+        .aspectRatio(16 / 9, contentMode: .fit)
+    }
+}
+
+private struct SignalMeterView: View {
+    @ObservedObject var model: LevelMeterPresentationModel
+    let isCapturing: Bool
+    let activeColor: Color
+
+    var body: some View {
+        GeometryReader { geometry in
+            ZStack(alignment: .leading) {
+                Rectangle().fill(Color.secondary.opacity(0.12))
+                Rectangle()
+                    .fill(isCapturing ? activeColor : Color.secondary.opacity(0.32))
+                    .frame(width: meterWidth(available: geometry.size.width))
+            }
+        }
+        .frame(height: 5)
+        .clipped()
+        .accessibilityElement()
+        .accessibilityLabel("Input level")
+        .accessibilityValue("\(Int(model.level * 100)) percent")
+    }
+
+    private func meterWidth(available: CGFloat) -> CGFloat {
+        guard model.level > 0 else { return 0 }
+        return max(2, available * CGFloat(model.level))
+    }
+}
+
+private struct TranscriptPanel: View {
+    @ObservedObject var model: TranscriptPresentationModel
+    let demoMode: Bool
+    let partialColor: NSColor
+
+    var body: some View {
+        ZStack(alignment: .topLeading) {
+            if model.isEmpty {
+                emptyTranscript
+                    .padding(.horizontal, 28)
+                    .padding(.vertical, 24)
+            } else {
+                TranscriptTextView(
+                    committed: model.committed,
+                    partial: model.partial,
+                    partialColor: partialColor
+                )
+            }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(nsColor: .textBackgroundColor).opacity(0.3))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Rolling transcript")
+        .accessibilityValue(model.accessibilityText.isEmpty ? "No transcript" : model.accessibilityText)
+    }
+
+    private var emptyTranscript: some View {
+        VStack(alignment: .leading, spacing: 9) {
+            Image(systemName: "captions.bubble")
+                .font(.system(size: 30, weight: .light))
+                .foregroundStyle(.secondary)
+            Text(demoMode ? "Demo signal ready" : "Ready for live words")
+                .font(.title3.weight(.semibold))
+            Text(
+                demoMode
+                    ? "Sample captions begin automatically without microphone access or a model download."
+                    : "Choose an input and press Start. The first run downloads the selected local model; replaceable partial words appear here and in OBS."
+            )
+            .font(.callout)
+            .foregroundStyle(.secondary)
+            .frame(maxWidth: 580, alignment: .leading)
+        }
+        .padding(.top, 18)
+    }
+}
+
+private struct TranscriptTextView: NSViewRepresentable {
+    let committed: String
+    let partial: String
+    let partialColor: NSColor
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeNSView(context _: Context) -> NSScrollView {
+        let scrollView = NSScrollView()
+        scrollView.drawsBackground = false
+        scrollView.borderType = .noBorder
+        scrollView.hasVerticalScroller = true
+        scrollView.hasHorizontalScroller = false
+        scrollView.autohidesScrollers = true
+
+        let textView = NSTextView(frame: scrollView.contentView.bounds)
+        textView.drawsBackground = false
+        textView.isEditable = false
+        textView.isSelectable = true
+        textView.isRichText = false
+        textView.isContinuousSpellCheckingEnabled = false
+        textView.isGrammarCheckingEnabled = false
+        textView.isAutomaticSpellingCorrectionEnabled = false
+        textView.isAutomaticTextReplacementEnabled = false
+        textView.isAutomaticQuoteSubstitutionEnabled = false
+        textView.isAutomaticDashSubstitutionEnabled = false
+        textView.isAutomaticLinkDetectionEnabled = false
+        textView.textContainerInset = NSSize(width: 28, height: 24)
+        textView.isVerticallyResizable = true
+        textView.isHorizontallyResizable = false
+        textView.autoresizingMask = [.width]
+        textView.minSize = NSSize(width: 0, height: 0)
+        textView.maxSize = NSSize(
+            width: CGFloat.greatestFiniteMagnitude,
+            height: CGFloat.greatestFiniteMagnitude
+        )
+        textView.textContainer?.widthTracksTextView = true
+        textView.textContainer?.heightTracksTextView = false
+        textView.textContainer?.containerSize = NSSize(
+            width: scrollView.contentView.bounds.width,
+            height: CGFloat.greatestFiniteMagnitude
+        )
+        scrollView.documentView = textView
+        return scrollView
+    }
+
+    func updateNSView(_ scrollView: NSScrollView, context: Context) {
+        guard context.coordinator.committed != committed
+                || context.coordinator.partial != partial
+                || context.coordinator.partialColor != partialColor,
+              let textView = scrollView.documentView as? NSTextView
+        else { return }
+
+        context.coordinator.committed = committed
+        context.coordinator.partial = partial
+        context.coordinator.partialColor = partialColor
+
+        let paragraph = NSMutableParagraphStyle()
+        paragraph.lineSpacing = 8
+        let baseFont = NSFont.systemFont(ofSize: 27, weight: .regular)
+        let roundedFont = baseFont.fontDescriptor.withDesign(.rounded)
+            .flatMap { NSFont(descriptor: $0, size: 27) } ?? baseFont
+        let stableAttributes: [NSAttributedString.Key: Any] = [
+            .font: roundedFont,
+            .foregroundColor: NSColor.labelColor,
+            .paragraphStyle: paragraph,
+        ]
+        let partialAttributes: [NSAttributedString.Key: Any] = [
+            .font: roundedFont,
+            .foregroundColor: partialColor,
+            .paragraphStyle: paragraph,
+        ]
+        let rendered = NSMutableAttributedString(
+            string: committed + (committed.isEmpty || partial.isEmpty ? "" : " "),
+            attributes: stableAttributes
+        )
+        rendered.append(NSAttributedString(string: partial, attributes: partialAttributes))
+        textView.textStorage?.setAttributedString(rendered)
+        textView.scrollToEndOfDocument(nil)
+    }
+
+    final class Coordinator {
+        var committed = ""
+        var partial = ""
+        var partialColor: NSColor?
+    }
+}
