@@ -94,6 +94,9 @@ final class OverlayServerTests: XCTestCase {
         XCTAssertFalse(html.contains("animation:"))
         XCTAssertFalse(html.contains("transition:"))
         XCTAssertFalse(html.contains("https://"))
+        XCTAssertTrue(html.contains("OBS OVERLAY EDITOR"))
+        XCTAssertTrue(html.contains("new URLSearchParams(window.location.search)"))
+        XCTAssertTrue(html.contains("/editor/update?"))
     }
 
     func testPublicURLsUseTheFixedLoopbackContract() {
@@ -204,6 +207,37 @@ final class OverlayServerTests: XCTestCase {
             }
             XCTAssertEqual(broadcast, OverlaySnapshot(event: update))
 
+            await server.stop()
+        } catch {
+            await server.stop()
+            throw error
+        }
+    }
+
+    func testOverlayEditorUpdatesCaptionStyleThroughLoopbackRoute() async throws {
+        let port = UInt16.random(in: 45_000...49_999)
+        let initial = TranscriptEvent(
+            revision: 3,
+            state: .capturing,
+            overlayStyle: OverlayStyle()
+        )
+        let server = OverlayServer(port: port, keepaliveInterval: 60)
+
+        do {
+            try await server.start(initial: initial)
+            let editorURL = URL(string: "http://127.0.0.1:\(port)/editor/update?target=caption&x=0.23&y=0.67&width=0.55&lines=3&font=72&alignment=leading&background=0.25")!
+            let (_, response) = try await URLSession.shared.data(from: editorURL)
+            let http = try XCTUnwrap(response as? HTTPURLResponse)
+            XCTAssertEqual(http.statusCode, 204)
+
+            let updated = await server.snapshot()
+            XCTAssertEqual(updated.overlayStyle.positionX, 0.23, accuracy: 0.0001)
+            XCTAssertEqual(updated.overlayStyle.positionY, 0.67, accuracy: 0.0001)
+            XCTAssertEqual(updated.overlayStyle.captionWidth, 0.55, accuracy: 0.0001)
+            XCTAssertEqual(updated.overlayStyle.lineCount, 3)
+            XCTAssertEqual(updated.overlayStyle.fontSize, 72)
+            XCTAssertEqual(updated.overlayStyle.alignment, .leading)
+            XCTAssertEqual(updated.overlayStyle.backgroundOpacity, 0.25, accuracy: 0.0001)
             await server.stop()
         } catch {
             await server.stop()

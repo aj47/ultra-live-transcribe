@@ -208,6 +208,21 @@ final class AppViewModel: ObservableObject {
         servicesStarted = true
         await engine.setOverlayStyle(overlayStyle)
 
+        overlayServer.setEditorUpdateHandler { [weak self] update in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                if let style = update.overlayStyle {
+                    overlayStyle = style
+                }
+                if let style = update.coHostStyle {
+                    coHostStyle = style
+                    if let snapshot = latestCoHostSnapshot {
+                        overlayServer.publishCoHost(snapshot, style: style)
+                    }
+                }
+            }
+        }
+
         // Register the transcript provider so the co-host agent can pull current text each tick.
         let lock = committedTextLock
         await coHostAgent.setTranscriptProvider { lock.withLock { $0 } }
@@ -376,7 +391,15 @@ final class AppViewModel: ObservableObject {
         NSPasteboard.general.setString(overlayURL.absoluteString, forType: .string)
     }
 
-    func openOverlay() { NSWorkspace.shared.open(overlayURL) }
+    func openOverlay(editor: Bool = false) {
+        guard editor else {
+            NSWorkspace.shared.open(overlayURL)
+            return
+        }
+        var components = URLComponents(url: overlayURL, resolvingAgainstBaseURL: false)
+        components?.queryItems = [URLQueryItem(name: "edit", value: "1")]
+        NSWorkspace.shared.open(components?.url ?? overlayURL)
+    }
     func dismissError() {
         showingError = false
         permissionRecoveryAvailable = false

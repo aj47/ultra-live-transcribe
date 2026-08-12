@@ -39,6 +39,80 @@ enum OverlayPage {
           box-sizing: border-box;
         }
 
+        body.editor-mode {
+          background:
+            linear-gradient(rgba(255,255,255,0.035) 1px, transparent 1px),
+            linear-gradient(90deg, rgba(255,255,255,0.035) 1px, transparent 1px),
+            #171a1f;
+          background-size: 32px 32px;
+        }
+
+        #editor-chrome {
+          position: fixed;
+          z-index: 20;
+          top: 12px;
+          left: 12px;
+          right: 12px;
+          display: none;
+          align-items: center;
+          gap: 10px;
+          flex-wrap: wrap;
+          box-sizing: border-box;
+          padding: 9px 11px;
+          border: 1px solid rgba(255,255,255,0.14);
+          border-radius: 9px;
+          background: rgba(12,14,17,0.92);
+          color: rgba(255,255,255,0.86);
+          font: 11px/1.2 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+          box-shadow: 0 8px 28px rgba(0,0,0,0.28);
+          user-select: none;
+        }
+
+        body.editor-mode #editor-chrome {
+          display: flex;
+        }
+
+        .editor-title {
+          color: #56d9a0;
+          font: 700 10px/1 -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+          letter-spacing: 0.10em;
+          white-space: nowrap;
+        }
+
+        .editor-help {
+          color: rgba(255,255,255,0.48);
+          white-space: nowrap;
+        }
+
+        .editor-control {
+          display: inline-flex;
+          align-items: center;
+          gap: 5px;
+          white-space: nowrap;
+        }
+
+        .editor-control input[type="range"] {
+          width: 78px;
+          accent-color: #56d9a0;
+        }
+
+        .editor-control select {
+          min-width: 58px;
+          padding: 2px 4px;
+          border: 1px solid rgba(255,255,255,0.16);
+          border-radius: 4px;
+          background: #242830;
+          color: rgba(255,255,255,0.86);
+          font: inherit;
+        }
+
+        .editor-value {
+          min-width: 25px;
+          color: rgba(255,255,255,0.58);
+          font-variant-numeric: tabular-nums;
+          text-align: right;
+        }
+
         #caption-viewport {
           position: absolute;
           display: flex;
@@ -64,6 +138,19 @@ enum OverlayPage {
             0 2px 3px rgba(0, 0, 0, 1),
             0 0 7px rgba(0, 0, 0, 0.98),
             0 0 16px rgba(0, 0, 0, 0.92);
+          z-index: 2;
+        }
+
+        body.editor-mode #caption-viewport {
+          cursor: grab;
+          outline: 1px dashed rgba(107,173,255,0.82);
+          outline-offset: 7px;
+          pointer-events: auto;
+        }
+
+        body.editor-mode #caption-viewport:active,
+        body.editor-mode #cohost-panel:active {
+          cursor: grabbing;
         }
 
         #transcript {
@@ -98,6 +185,15 @@ enum OverlayPage {
           opacity: var(--cohost-visible);
           display: none;
           pointer-events: none;
+          z-index: 3;
+        }
+
+        body.editor-mode #cohost-panel {
+          display: block;
+          pointer-events: auto;
+          cursor: grab;
+          outline: 1px dashed rgba(86,217,160,0.82);
+          outline-offset: 5px;
         }
 
         #cohost-panel.has-content {
@@ -151,6 +247,41 @@ enum OverlayPage {
       </style>
     </head>
     <body data-state="idle">
+      <div id="editor-chrome" aria-label="OBS overlay editor">
+        <span class="editor-title">OBS OVERLAY EDITOR</span>
+        <span class="editor-help">Drag the blue caption or green co-host panel.</span>
+        <label class="editor-control">Font
+          <input id="editor-font" type="range" min="28" max="96" step="1">
+          <span class="editor-value" id="editor-font-value"></span>
+        </label>
+        <label class="editor-control">Width
+          <input id="editor-width" type="range" min="20" max="100" step="1">
+          <span class="editor-value" id="editor-width-value"></span>
+        </label>
+        <label class="editor-control">Lines
+          <select id="editor-lines">
+            <option value="1">1</option>
+            <option value="2">2</option>
+            <option value="3">3</option>
+            <option value="4">4</option>
+          </select>
+        </label>
+        <label class="editor-control">Align
+          <select id="editor-alignment">
+            <option value="leading">Left</option>
+            <option value="center">Center</option>
+            <option value="trailing">Right</option>
+          </select>
+        </label>
+        <label class="editor-control">BG
+          <input id="editor-background" type="range" min="0" max="80" step="5">
+          <span class="editor-value" id="editor-background-value"></span>
+        </label>
+        <label class="editor-control">
+          <input id="editor-cohost-visible" type="checkbox" checked>
+          Co-host
+        </label>
+      </div>
       <div id="caption-viewport">
         <div id="transcript" role="status" aria-live="polite" aria-atomic="true" data-empty="true">
           <span id="committed"></span><span id="partial"></span>
@@ -175,9 +306,32 @@ enum OverlayPage {
           const cohostPanel = document.getElementById("cohost-panel");
           const cohostTopic = document.getElementById("cohost-topic");
           const cohostQuestion = document.getElementById("cohost-question");
+          const editorMode = new URLSearchParams(window.location.search).get("edit") === "1";
+          const editorFont = document.getElementById("editor-font");
+          const editorFontValue = document.getElementById("editor-font-value");
+          const editorWidth = document.getElementById("editor-width");
+          const editorWidthValue = document.getElementById("editor-width-value");
+          const editorLines = document.getElementById("editor-lines");
+          const editorAlignment = document.getElementById("editor-alignment");
+          const editorBackground = document.getElementById("editor-background");
+          const editorBackgroundValue = document.getElementById("editor-background-value");
+          const editorCohostVisible = document.getElementById("editor-cohost-visible");
           let revision = -1;
           let committedWords = [];
           let partialWords = [];
+          let editorPlaceholder = false;
+          let overlayStyle = {
+            lineCount: 2,
+            fontSize: 60,
+            alignment: "center",
+            backgroundOpacity: 0,
+            positionX: 0.5,
+            positionY: 0.94,
+            captionWidth: 0.70,
+          };
+          let cohostStyle = { positionX: 0.02, positionY: 0.72, visible: true };
+          let dragState = null;
+          let editorFrame = 0;
 
           const clampNumber = (value, minimum, maximum, fallback) => {
             const number = Number(value);
@@ -186,8 +340,22 @@ enum OverlayPage {
               : fallback;
           };
 
+          const syncEditorControls = () => {
+            if (!editorMode) return;
+            editorFont.value = String(overlayStyle.fontSize);
+            editorFontValue.textContent = `${overlayStyle.fontSize}px`;
+            editorWidth.value = String(Math.round(overlayStyle.captionWidth * 100));
+            editorWidthValue.textContent = `${Math.round(overlayStyle.captionWidth * 100)}%`;
+            editorLines.value = String(overlayStyle.lineCount);
+            editorAlignment.value = overlayStyle.alignment;
+            editorBackground.value = String(Math.round(overlayStyle.backgroundOpacity * 100));
+            editorBackgroundValue.textContent = `${Math.round(overlayStyle.backgroundOpacity * 100)}%`;
+            editorCohostVisible.checked = cohostStyle.visible !== false;
+          };
+
           const applyStyle = (style) => {
             if (!style || typeof style !== "object") return;
+            overlayStyle = { ...overlayStyle, ...style };
             const lines = Math.round(clampNumber(style.lineCount, 1, 4, 2));
             const fontSize = Math.round(clampNumber(style.fontSize, 28, 96, 60));
             const opacity = clampNumber(style.backgroundOpacity, 0, 0.8, 0);
@@ -203,15 +371,18 @@ enum OverlayPage {
             document.documentElement.style.setProperty("--pos-x", String(posX));
             document.documentElement.style.setProperty("--pos-y", String(posY));
             document.documentElement.style.setProperty("--caption-width", String(captionWidth));
+            syncEditorControls();
           };
 
           const applyCohostStyle = (style) => {
             if (!style || typeof style !== "object") return;
+            cohostStyle = { ...cohostStyle, ...style };
             const x = clampNumber(style.positionX, 0, 1, 0.02);
             const y = clampNumber(style.positionY, 0, 1, 0.72);
             document.documentElement.style.setProperty("--cohost-x", String(x));
             document.documentElement.style.setProperty("--cohost-y", String(y));
             document.documentElement.style.setProperty("--cohost-visible", style.visible === false ? "0" : "1");
+            syncEditorControls();
           };
 
           const wordsFrom = (value) => (
@@ -243,8 +414,94 @@ enum OverlayPage {
             }
           };
 
+          const publishEditorStyle = (target, style) => {
+            if (!editorMode) return;
+            const params = new URLSearchParams({
+              target,
+              x: String(style.positionX),
+              y: String(style.positionY),
+            });
+            if (target === "caption") {
+              params.set("width", String(style.captionWidth));
+              params.set("lines", String(style.lineCount));
+              params.set("font", String(style.fontSize));
+              params.set("alignment", String(style.alignment));
+              params.set("background", String(style.backgroundOpacity));
+            } else {
+              params.set("visible", style.visible === false ? "false" : "true");
+            }
+            fetch(`/editor/update?${params.toString()}`, {
+              method: "GET",
+              cache: "no-store",
+            }).catch(() => {});
+          };
+
+          const scheduleEditorUpdate = (target) => {
+            if (!editorMode || editorFrame) return;
+            editorFrame = window.requestAnimationFrame(() => {
+              editorFrame = 0;
+              publishEditorStyle(target, target === "caption" ? overlayStyle : cohostStyle);
+            });
+          };
+
+          const updateCaptionStyle = (changes) => {
+            overlayStyle = { ...overlayStyle, ...changes };
+            applyStyle(overlayStyle);
+            scheduleEditorUpdate("caption");
+          };
+
+          const updateCohostStyle = (changes) => {
+            cohostStyle = { ...cohostStyle, ...changes };
+            applyCohostStyle(cohostStyle);
+            scheduleEditorUpdate("cohost");
+          };
+
+          const fractionFromPointer = (event) => ({
+            x: clampNumber(event.clientX / window.innerWidth, 0, 1, 0.5),
+            y: clampNumber(event.clientY / window.innerHeight, 0, 1, 0.5),
+          });
+
+          const beginDrag = (target, event) => {
+            if (!editorMode) return;
+            event.preventDefault();
+            const point = fractionFromPointer(event);
+            const style = target === "caption" ? overlayStyle : cohostStyle;
+            dragState = {
+              target,
+              pointerId: event.pointerId,
+              offsetX: point.x - style.positionX,
+              offsetY: point.y - style.positionY,
+            };
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+          };
+
+          const moveDrag = (event) => {
+            if (!dragState || dragState.pointerId !== event.pointerId) return;
+            const point = fractionFromPointer(event);
+            const x = clampNumber(point.x - dragState.offsetX, 0, 1, 0.5);
+            const y = clampNumber(point.y - dragState.offsetY, 0, 1, 0.72);
+            if (dragState.target === "caption") {
+              updateCaptionStyle({ positionX: x, positionY: y });
+            } else {
+              updateCohostStyle({ positionX: x, positionY: y });
+            }
+          };
+
+          const endDrag = (event) => {
+            if (!dragState || dragState.pointerId !== event.pointerId) return;
+            event.currentTarget.releasePointerCapture?.(event.pointerId);
+            dragState = null;
+          };
+
           const applySnapshot = (snapshot) => {
             if (!snapshot || typeof snapshot !== "object") return;
+            if (editorMode && editorPlaceholder && !snapshot.committed && !snapshot.partial) {
+              applyStyle(snapshot.style);
+              return;
+            }
+            if (editorMode && (snapshot.committed || snapshot.partial)) {
+              editorPlaceholder = false;
+            }
             if (typeof snapshot.revision === "number" && snapshot.revision < revision) return;
             if (typeof snapshot.revision === "number") revision = snapshot.revision;
 
@@ -273,6 +530,56 @@ enum OverlayPage {
           source.addEventListener("cohost", (event) => {
             try { applyCohost(JSON.parse(event.data)); } catch (_) {}
           });
+
+          if (editorMode) {
+            document.body.classList.add("editor-mode");
+            viewport.addEventListener("pointerdown", (event) => beginDrag("caption", event));
+            viewport.addEventListener("pointermove", moveDrag);
+            viewport.addEventListener("pointerup", endDrag);
+            viewport.addEventListener("pointercancel", endDrag);
+            cohostPanel.addEventListener("pointerdown", (event) => beginDrag("cohost", event));
+            cohostPanel.addEventListener("pointermove", moveDrag);
+            cohostPanel.addEventListener("pointerup", endDrag);
+            cohostPanel.addEventListener("pointercancel", endDrag);
+
+            editorFont.addEventListener("input", () => {
+              updateCaptionStyle({ fontSize: Number(editorFont.value) });
+            });
+            editorWidth.addEventListener("input", () => {
+              updateCaptionStyle({ captionWidth: Number(editorWidth.value) / 100 });
+            });
+            editorLines.addEventListener("change", () => {
+              updateCaptionStyle({ lineCount: Number(editorLines.value) });
+            });
+            editorAlignment.addEventListener("change", () => {
+              updateCaptionStyle({ alignment: editorAlignment.value });
+            });
+            editorBackground.addEventListener("input", () => {
+              updateCaptionStyle({ backgroundOpacity: Number(editorBackground.value) / 100 });
+            });
+            editorCohostVisible.addEventListener("change", () => {
+              updateCohostStyle({ visible: editorCohostVisible.checked });
+            });
+
+            // Keep the editor useful before the first live utterance or co-host
+            // response arrives. Real SSE data replaces these placeholders.
+            applySnapshot({
+              revision: 0,
+              state: "capturing",
+              committed: "Live caption preview",
+              partial: "and the next phrase",
+              style: overlayStyle,
+            });
+            applyCohost({
+              snapshot: {
+                topic: "Co-host topic preview",
+                question: "This is where the next audience question will appear.",
+              },
+              style: cohostStyle,
+            });
+            editorPlaceholder = true;
+            syncEditorControls();
+          }
         })();
       </script>
     </body>

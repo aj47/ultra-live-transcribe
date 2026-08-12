@@ -313,12 +313,12 @@ struct ContentView: View {
                 coHostSettings
             }
             Button {
-                model.openOverlay()
+                model.openOverlay(editor: true)
             } label: {
-                Label("Preview", systemImage: "arrow.up.right.square")
+                Label("Edit Preview", systemImage: "slider.horizontal.3")
             }
             .disabled(!model.overlayOnline)
-            .help("Open the transparent OBS overlay in a browser")
+            .help("Open the OBS overlay preview and edit its layout")
         }
     }
 

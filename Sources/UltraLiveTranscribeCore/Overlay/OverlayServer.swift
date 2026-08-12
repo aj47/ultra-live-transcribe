@@ -52,6 +52,7 @@ public final class OverlayServer: @unchecked Sendable {
     private var latestEvent: TranscriptEvent
     private var latestCoHostSnapshot: CoHostSnapshot?
     private var latestCoHostStyle: CoHostStyle = CoHostStyle()
+    private var editorUpdateHandler: (@Sendable (OverlayEditorUpdate) -> Void)?
     private var startContinuation: CheckedContinuation<Void, any Error>?
 
     public init(
@@ -110,6 +111,13 @@ public final class OverlayServer: @unchecked Sendable {
 
     public func publishCoHost(_ snapshot: CoHostSnapshot, style: CoHostStyle) {
         queue.async { [self] in broadcastCoHostOnQueue(snapshot, style: style) }
+    }
+
+    /// Receives style changes made in the browser-based overlay editor.
+    public func setEditorUpdateHandler(
+        _ handler: @escaping @Sendable (OverlayEditorUpdate) -> Void
+    ) {
+        queue.async { [self] in editorUpdateHandler = handler }
     }
 
     public func snapshot() async -> TranscriptEvent {
@@ -364,6 +372,8 @@ public final class OverlayServer: @unchecked Sendable {
             beginEventStream(for: client)
         case "/cohost-events":
             beginCoHostEventStream(for: client)
+        case "/editor/update":
+            handleEditorUpdate(target: target, for: client)
         case "/healthz":
             let health = OverlayHealthResponse(
                 ok: true,
@@ -385,6 +395,77 @@ public final class OverlayServer: @unchecked Sendable {
                 to: client
             )
         }
+    }
+
+    private func handleEditorUpdate(target: String, for client: Client) {
+        guard let components = URLComponents(string: "http://127.0.0.1\(target)") else {
+            sendBadRequest(to: client)
+            return
+        }
+        let values = Dictionary(
+            uniqueKeysWithValues: (components.queryItems ?? []).compactMap { item in
+                item.value.map { (item.name, $0) }
+            }
+        )
+        guard let kind = values["target"] else {
+            sendBadRequest(to: client)
+            return
+        }
+
+        switch kind {
+        case "caption":
+            var style = latestEvent.overlayStyle
+            if let value = finiteDouble(values["x"]) { style.positionX = value }
+            if let value = finiteDouble(values["y"]) { style.positionY = value }
+            if let value = finiteDouble(values["width"]) { style.captionWidth = value }
+            if let value = Int(values["lines"] ?? "") { style.lineCount = value }
+            if let value = Int(values["font"] ?? "") { style.fontSize = value }
+            if let value = OverlayTextAlignment(rawValue: values["alignment"] ?? "") {
+                style.alignment = value
+            }
+            if let value = finiteDouble(values["background"]) {
+                style.backgroundOpacity = value
+            }
+            style = style.clamped
+            latestEvent.overlayStyle = style
+            broadcastOnQueue(latestEvent)
+            editorUpdateHandler?(OverlayEditorUpdate(overlayStyle: style))
+            sendEditorUpdateAccepted(to: client)
+
+        case "cohost":
+            var style = latestCoHostStyle
+            if let value = finiteDouble(values["x"]) { style.positionX = value }
+            if let value = finiteDouble(values["y"]) { style.positionY = value }
+            if let value = values["visible"].flatMap(Bool.init) { style.visible = value }
+            style = CoHostStyle(
+                positionX: style.positionX,
+                positionY: style.positionY,
+                visible: style.visible
+            )
+            latestCoHostStyle = style
+            if let snapshot = latestCoHostSnapshot {
+                broadcastCoHostOnQueue(snapshot, style: style)
+            }
+            editorUpdateHandler?(OverlayEditorUpdate(coHostStyle: style))
+            sendEditorUpdateAccepted(to: client)
+
+        default:
+            sendBadRequest(to: client)
+        }
+    }
+
+    private func finiteDouble(_ value: String?) -> Double? {
+        guard let value, let number = Double(value), number.isFinite else { return nil }
+        return number
+    }
+
+    private func sendEditorUpdateAccepted(to client: Client) {
+        sendResponse(
+            status: "204 No Content",
+            contentType: "text/plain; charset=utf-8",
+            body: Data(),
+            to: client
+        )
     }
 
     private func beginEventStream(for client: Client) {
@@ -534,6 +615,19 @@ public final class OverlayServer: @unchecked Sendable {
         guard clients.removeValue(forKey: client.id) != nil else { return }
         client.connection.stateUpdateHandler = nil
         client.connection.cancel()
+    }
+}
+
+public struct OverlayEditorUpdate: Sendable {
+    public let overlayStyle: OverlayStyle?
+    public let coHostStyle: CoHostStyle?
+
+    public init(
+        overlayStyle: OverlayStyle? = nil,
+        coHostStyle: CoHostStyle? = nil
+    ) {
+        self.overlayStyle = overlayStyle
+        self.coHostStyle = coHostStyle
     }
 }
 
