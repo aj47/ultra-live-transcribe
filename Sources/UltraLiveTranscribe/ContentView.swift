@@ -518,6 +518,13 @@ struct ContentView: View {
                 TextField("Public Twitch Client ID", text: twitchClientIDBinding)
                     .textFieldStyle(.roundedBorder)
                     .font(.system(size: 12, design: .monospaced))
+                HStack(spacing: 6) {
+                    Text("Required to start Twitch authorization.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                    Link("Create Twitch app", destination: URL(string: "https://dev.twitch.tv/console/apps")!)
+                        .font(.caption2)
+                }
             }
 
             VStack(alignment: .leading, spacing: 6) {
@@ -553,7 +560,8 @@ struct ContentView: View {
                         )
                     }
                     .buttonStyle(.borderedProminent)
-                    .disabled(model.twitchChatConfig.clientID.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .disabled(model.twitchConnectionState == .connecting)
+                    .accessibilityHint("Enter a Twitch Client ID first, or create one using the link above.")
                 }
                 Spacer()
                 Text("1 question / 30s max")
