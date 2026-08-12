@@ -38,6 +38,25 @@ final class TwitchQuestionPublisherTests: XCTestCase {
         XCTAssertEqual(messages, ["Ask this once"])
     }
 
+    func testCooldownCanBeUpdatedToMatchTheCoHostInterval() async throws {
+        let recorder = MessageRecorder()
+        let publisher = TwitchQuestionPublisher(cooldownSeconds: 0.02)
+
+        await publisher.setSender { message in
+            await recorder.append(message)
+        }
+        await publisher.setEnabled(true)
+        await publisher.enqueue(question: "First question", questionID: "first")
+        try await waitUntil { await recorder.count == 1 }
+
+        await publisher.setCooldown(seconds: 0.15)
+        await publisher.enqueue(question: "Second question", questionID: "second")
+        try await Task.sleep(for: .milliseconds(40))
+        let countDuringCooldown = await recorder.count
+        XCTAssertEqual(countDuringCooldown, 1)
+        try await waitUntil { await recorder.count == 2 }
+    }
+
     func testQuestionsAreCollapsedAndCappedAtTwitchLimit() async throws {
         let recorder = MessageRecorder()
         let publisher = TwitchQuestionPublisher(cooldownSeconds: 0)

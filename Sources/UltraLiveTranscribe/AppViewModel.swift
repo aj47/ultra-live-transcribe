@@ -80,7 +80,10 @@ final class AppViewModel: ObservableObject {
             if let data = try? JSONEncoder().encode(coHostConfig) {
                 defaults.set(data, forKey: PreferenceKey.coHostConfig)
             }
-            Task { await coHostAgent.updateConfig(coHostConfig) }
+            Task {
+                await coHostAgent.updateConfig(coHostConfig)
+                await twitchQuestionPublisher.setCooldown(seconds: coHostConfig.intervalSeconds)
+            }
         }
     }
     @Published var coHostStyle: CoHostStyle {
@@ -194,10 +197,6 @@ final class AppViewModel: ObservableObject {
         self.overlayServer = overlayServer
         self.twitchClient = TwitchChatClient()
         self.twitchTokenStore = TwitchTokenStore()
-        self.twitchQuestionPublisher = TwitchQuestionPublisher(
-            cooldownSeconds: TwitchChatConfig.questionCooldownSeconds
-        )
-
         let savedCoHostConfig = defaults.data(forKey: PreferenceKey.coHostConfig)
             .flatMap { try? JSONDecoder().decode(CoHostConfig.self, from: $0) }
             ?? CoHostConfig()
@@ -207,6 +206,9 @@ final class AppViewModel: ObservableObject {
         let savedTwitchChatConfig = defaults.data(forKey: PreferenceKey.twitchChatConfig)
             .flatMap { try? JSONDecoder().decode(TwitchChatConfig.self, from: $0) }
             ?? TwitchChatConfig()
+        self.twitchQuestionPublisher = TwitchQuestionPublisher(
+            cooldownSeconds: savedCoHostConfig.intervalSeconds
+        )
         self.coHostAgent = CoHostAgent(config: savedCoHostConfig)
         coHostConfig = savedCoHostConfig
         coHostStyle = savedCoHostStyle
@@ -255,11 +257,14 @@ final class AppViewModel: ObservableObject {
     }
     var twitchPublisherDetail: String {
         if twitchPublisherStatus.isSending { return "Posting latest question…" }
-        if twitchPublisherStatus.hasPendingQuestion { return "Question queued for the next 30-second slot." }
+        let interval = Int(coHostConfig.intervalSeconds.rounded())
+        if twitchPublisherStatus.hasPendingQuestion {
+            return "Question queued for the next \(interval)-second slot."
+        }
         if let error = twitchPublisherStatus.lastError, !error.isEmpty { return error }
         if let nextAllowedAt = twitchPublisherStatus.nextAllowedAt,
            nextAllowedAt > Date() {
-            return "Chat cooldown active · max 1 question every 30s."
+            return "Chat cooldown active · max 1 question every \(interval)s."
         }
         return twitchChatConfig.postQuestions
             ? "Questions will post automatically when the co-host produces one."
@@ -294,6 +299,7 @@ final class AppViewModel: ObservableObject {
                 self?.twitchPublisherStatus = status
             }
         }
+        await twitchQuestionPublisher.setCooldown(seconds: coHostConfig.intervalSeconds)
         await twitchQuestionPublisher.setSender { [weak self] message in
             guard let self else { throw TwitchAPIError.notConnected }
             try await self.sendTwitchQuestion(message)
@@ -350,8 +356,13 @@ final class AppViewModel: ObservableObject {
                             .joined(separator: " ")
                     }
                     // Let the co-host react to the first available speech instead of
-                    // waiting for its periodic timer when a live utterance is active.
-                    if !incoming.committed.isEmpty || !incoming.partial.isEmpty {
+                    // waiting for its periodic timer, but do not start an analysis
+                    // for every replaceable partial hypothesis.
+                    let startedSpeaking = previous.committed.isEmpty
+                        && previous.partial.isEmpty
+                        && (!incoming.committed.isEmpty || !incoming.partial.isEmpty)
+                    let committedTextChanged = incoming.committed != previous.committed
+                    if startedSpeaking || committedTextChanged {
                         Task { await coHostAgent.analyzeNow() }
                     }
                     transcriptPresentation.update(

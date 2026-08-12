@@ -3,7 +3,7 @@ import Foundation
 /// Latest-question-only queue used to protect Twitch chat from co-host bursts.
 ///
 /// The production app constructs this with
-/// `TwitchChatConfig.questionCooldownSeconds` (30 seconds). New questions
+/// the co-host analysis interval. New questions
 /// replace an older queued question while the cooldown is active.
 public actor TwitchQuestionPublisher {
     public typealias Sender = @Sendable (String) async throws -> Void
@@ -14,7 +14,7 @@ public actor TwitchQuestionPublisher {
         let text: String
     }
 
-    private let cooldownSeconds: TimeInterval
+    private var cooldownSeconds: TimeInterval
     private let clock = ContinuousClock()
     private var sender: Sender?
     private var statusHandler: StatusHandler?
@@ -30,6 +30,24 @@ public actor TwitchQuestionPublisher {
 
     public init(cooldownSeconds: TimeInterval = TwitchChatConfig.questionCooldownSeconds) {
         self.cooldownSeconds = max(0, cooldownSeconds)
+    }
+
+    /// Keeps Twitch posting on the same cadence as co-host analysis.
+    public func setCooldown(seconds: TimeInterval) {
+        cooldownSeconds = max(0, seconds)
+
+        if !sending, let lastSentAt {
+            let nextDate = lastSentAt.addingTimeInterval(cooldownSeconds)
+            nextAllowedAt = nextDate
+            let remaining = max(0, nextDate.timeIntervalSinceNow)
+            nextAllowedInstant = clock.now.advanced(by: .seconds(remaining))
+            pumpTask?.cancel()
+            pumpTask = nil
+            if pendingQuestion != nil, enabled, sender != nil {
+                startPumpIfNeeded()
+            }
+        }
+        emitStatus()
     }
 
     public func setSender(_ sender: Sender?) {

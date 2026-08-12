@@ -2,6 +2,55 @@ import XCTest
 @testable import UltraLiveTranscribeCore
 
 final class CoHostTests: XCTestCase {
+    func testCoHostStyleClampsSizeAndReadsLegacySavedStyle() throws {
+        let oversized = CoHostStyle(width: 1, height: 1_000)
+        XCTAssertEqual(oversized.width, CoHostStyle.widthRange.lowerBound)
+        XCTAssertEqual(oversized.height, CoHostStyle.heightRange.upperBound)
+
+        let largeFont = CoHostStyle(fontSize: 64)
+        XCTAssertEqual(largeFont.fontSize, 64)
+        XCTAssertEqual(
+            CoHostStyle(fontSize: 200).fontSize,
+            CoHostStyle.fontSizeRange.upperBound
+        )
+
+        let legacyData = Data(
+            #"{"positionX":0.4,"positionY":0.6,"visible":false}"#.utf8
+        )
+        let legacy = try JSONDecoder().decode(CoHostStyle.self, from: legacyData)
+        XCTAssertEqual(legacy.positionX, 0.4, accuracy: 0.0001)
+        XCTAssertEqual(legacy.positionY, 0.6, accuracy: 0.0001)
+        XCTAssertEqual(legacy.width, 300)
+        XCTAssertEqual(legacy.height, 96)
+        XCTAssertEqual(legacy.fontSize, 12.5)
+        XCTAssertFalse(legacy.visible)
+    }
+
+    func testCoHostIntervalSupportsLongCadence() {
+        XCTAssertEqual(CoHostConfig(intervalSeconds: 300).intervalSeconds, 300)
+        XCTAssertEqual(
+            CoHostConfig(intervalSeconds: 10_000).intervalSeconds,
+            CoHostConfig.intervalRange.upperBound
+        )
+    }
+
+    func testCoHostKeepsCheapseekAndRestoresPinnedCacheExperiment() throws {
+        let legacyData = Data(
+            #"{"baseURL":"http://localhost:20128/v1","apiKey":"","model":"cheapseek","intervalSeconds":30,"enabled":true}"#.utf8
+        )
+        let config = try JSONDecoder().decode(CoHostConfig.self, from: legacyData)
+
+        XCTAssertEqual(config.model, CoHostConfig.defaultModel)
+        XCTAssertEqual(config.model, CoHostConfig.legacyDefaultModel)
+        XCTAssertTrue(config.enabled)
+
+        let pinnedData = Data(
+            #"{"model":"openrouter/~deepseek/deepseek-v4-flash-latest"}"#.utf8
+        )
+        let restored = try JSONDecoder().decode(CoHostConfig.self, from: pinnedData)
+        XCTAssertEqual(restored.model, CoHostConfig.defaultModel)
+    }
+
     func testPiAgentCoHostProducesSnapshotFromSampleTranscript() async throws {
         try XCTSkipUnless(
             ProcessInfo.processInfo.environment["RUN_PI_COHOST_INTEGRATION"] == "1",

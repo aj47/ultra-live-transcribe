@@ -436,10 +436,16 @@ public final class OverlayServer: @unchecked Sendable {
             var style = latestCoHostStyle
             if let value = finiteDouble(values["x"]) { style.positionX = value }
             if let value = finiteDouble(values["y"]) { style.positionY = value }
+            if let value = finiteDouble(values["width"]) { style.width = value }
+            if let value = finiteDouble(values["height"]) { style.height = value }
+            if let value = finiteDouble(values["font"]) { style.fontSize = value }
             if let value = values["visible"].flatMap(Bool.init) { style.visible = value }
             style = CoHostStyle(
                 positionX: style.positionX,
                 positionY: style.positionY,
+                width: style.width,
+                height: style.height,
+                fontSize: style.fontSize,
                 visible: style.visible
             )
             latestCoHostStyle = style

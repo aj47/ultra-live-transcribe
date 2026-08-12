@@ -73,6 +73,27 @@ capitalization or punctuation, so the app preserves its output. â€œWord-by-wordâ
 means each newly decoded partial is published promptly; an individual word is
 not guaranteed at a fixed cadence or stable until the utterance is finalized.
 
+## Co-host agent and Exa search
+
+The optional co-host runs Pi through the `cheapseek` model combo via local
+9Router. Keeping the combo selected lets 9Router use its configured routing;
+cache hits therefore depend on the backend selected for each turn. Pi receives
+the co-host instructions as a stable system prompt and requests long cache
+retention; the changing transcript is sent as the user payload. The app bundles a
+search-only Pi extension that exposes `web_search_exa` through the configured Exa
+MCP server when current or unfamiliar facts materially improve a topic
+suggestion. Pi shell, file, and other built-in tools remain disabled.
+
+The co-host interval controls both analysis cadence and automatic Twitch question
+posting, from 10 seconds up to 10 minutes. A queued question replaces an older
+queued question while that interval is active.
+
+By default the extension reads the Exa URL and credential from
+`~/.agents/mcp.json`; `EXA_MCP_URL` can override the URL, and
+`EXA_MCP_CONFIG` can point to another config file. Keep that configuration out
+of source control. Each analysis may make at most one search, capped at five
+results and 8 KiB of returned context.
+
 ## OBS browser overlay
 
 Keep the app running, then add an OBS **Browser Source** with:

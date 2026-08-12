@@ -8,6 +8,7 @@ public actor PiAgentProcess {
         case busy
         case timeout
         case exited(Int32)
+        case provider(String)
         case invalidOutput
 
         public var errorDescription: String? {
@@ -17,6 +18,7 @@ public actor PiAgentProcess {
             case .busy: "The pi co-host is already processing a transcript."
             case .timeout: "The pi co-host timed out."
             case .exited(let code): "The pi co-host exited with code \(code)."
+            case .provider(let message): "The co-host provider returned an error: \(message)"
             case .invalidOutput: "The pi co-host returned no usable response."
             }
         }
@@ -27,6 +29,8 @@ public actor PiAgentProcess {
         "/opt/homebrew/bin/pi",
         "/usr/local/bin/pi"
     ]
+    private var model: String
+    private let systemPrompt: String
     private var process: Process?
     private var inputPipe: Pipe?
     private var outputPipe: Pipe?
@@ -34,8 +38,17 @@ public actor PiAgentProcess {
     private var input: FileHandle?
     private var outputTask: Task<Void, Never>?
     private var pending: CheckedContinuation<String, Error>?
+    private var pendingRequestID: UUID?
+    private var requestTimeoutTask: Task<Void, Never>?
     private var responseText = ""
     private var outputBuffer = ""
+
+    public init(model: String = CoHostConfig.defaultModel, systemPrompt: String = "") {
+        self.model = model.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+            ? CoHostConfig.defaultModel
+            : model
+        self.systemPrompt = systemPrompt
+    }
 
     private func log(_ message: String) {
         let line = "[\(Date())] \(message)\n"
@@ -44,11 +57,12 @@ public actor PiAgentProcess {
         } else { try? line.write(toFile: "/tmp/ultra-pi.log", atomically: true, encoding: .utf8) }
     }
 
-    public init() {}
-
     public func stop() {
         pending?.resume(throwing: AgentError.notRunning)
         pending = nil
+        pendingRequestID = nil
+        requestTimeoutTask?.cancel()
+        requestTimeoutTask = nil
         outputTask?.cancel()
         outputTask = nil
         input?.closeFile()
@@ -62,6 +76,13 @@ public actor PiAgentProcess {
         outputBuffer = ""
     }
 
+    public func updateModel(_ newModel: String) {
+        let normalized = newModel.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !normalized.isEmpty, normalized != model else { return }
+        model = normalized
+        stop()
+    }
+
     public func complete(_ prompt: String, timeout: Duration = .seconds(45)) async throws -> String {
         if pending != nil { throw AgentError.busy }
         try ensureRunning()
@@ -69,24 +90,54 @@ public actor PiAgentProcess {
         let request = try JSONSerialization.data(withJSONObject: [
             "type": "prompt", "message": prompt
         ])
+        let requestID = UUID()
         responseText = ""
 
         return try await withCheckedThrowingContinuation { continuation in
             pending = continuation
+            pendingRequestID = requestID
             input.write(request)
             input.write(Data([0x0A]))
-            Task { [weak self] in
-                try? await Task.sleep(for: timeout)
+            requestTimeoutTask = Task { [weak self] in
+                do {
+                    try await Task.sleep(for: timeout)
+                } catch {
+                    return
+                }
                 guard !Task.isCancelled else { return }
-                await self?.timeoutPending()
+                await self?.timeoutPending(requestID: requestID)
             }
         }
     }
 
-    private func timeoutPending() {
+    private func timeoutPending(requestID: UUID) {
+        guard requestID == pendingRequestID, let pending else { return }
+        self.pending = nil
+        pendingRequestID = nil
+        requestTimeoutTask = nil
+        responseText = ""
+        pending.resume(throwing: AgentError.timeout)
+    }
+
+    private func resolvePending(with text: String) {
         guard let pending else { return }
         self.pending = nil
-        pending.resume(throwing: AgentError.timeout)
+        pendingRequestID = nil
+        requestTimeoutTask?.cancel()
+        requestTimeoutTask = nil
+        responseText = ""
+        pending.resume(returning: text)
+    }
+
+    private var exaExtensionPath: String? {
+        if let configured = ProcessInfo.processInfo.environment["ULTRA_EXA_PI_EXTENSION"],
+           FileManager.default.isReadableFile(atPath: configured) {
+            return configured
+        }
+        return Bundle.main.path(
+            forResource: "UltraLiveTranscribeExaSearchExtension",
+            ofType: "ts"
+        )
     }
 
     private func ensureRunning() throws {
@@ -96,7 +147,27 @@ public actor PiAgentProcess {
         }
         let p = Process()
         p.executableURL = URL(fileURLWithPath: path)
-        p.arguments = ["--mode", "rpc", "--no-session", "--no-tools", "--provider", "local-router", "--model", "cheapseek"]
+        var arguments = ["--mode", "rpc", "--no-session", "--no-context-files"]
+        if !systemPrompt.isEmpty {
+            arguments += ["--system-prompt", systemPrompt]
+        }
+        if let exaExtensionPath {
+            // Keep the co-host sandboxed to the explicit Exa search extension.
+            // In particular, do not expose Pi's shell or file mutation tools.
+            arguments += [
+                "--no-builtin-tools",
+                "--no-extensions",
+                "--extension", exaExtensionPath,
+                "--no-skills",
+                "--no-prompt-templates",
+                "--no-themes",
+            ]
+        } else {
+            // Unit-test and source-checkout fallback when the app resource is absent.
+            arguments += ["--no-tools"]
+        }
+        arguments += ["--provider", "local-router", "--model", model]
+        p.arguments = arguments
         p.currentDirectoryURL = URL(fileURLWithPath: "/tmp")
         let stdin = Pipe()
         let stdout = Pipe()
@@ -108,9 +179,10 @@ public actor PiAgentProcess {
         environment["PATH"] = "/Users/ajjoobandi/.bun/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin"
         environment["HOME"] = "/Users/ajjoobandi"
         environment["PI_CODING_AGENT_DIR"] = "/Users/ajjoobandi/.pi/agent"
+        environment["PI_CACHE_RETENTION"] = "long"
         p.environment = environment
         try p.run()
-        log("started pi pid=\(p.processIdentifier) cwd=/tmp")
+        log("started pi pid=\(p.processIdentifier) model=\(model) cacheRetention=long systemPrompt=\(!systemPrompt.isEmpty)")
         process = p
         inputPipe = stdin
         outputPipe = stdout
@@ -149,15 +221,50 @@ public actor PiAgentProcess {
         } else if type == "message_end",
                   let message = object["message"] as? [String: Any],
                   message["role"] as? String == "assistant" {
-            if let content = message["content"] as? [[String: Any]],
-               let text = content.first(where: { $0["type"] as? String == "text" })?["text"] as? String {
-                responseText = text
+            logUsage(message)
+            let content = message["content"] as? [[String: Any]] ?? []
+            let containsToolCall = content.contains {
+                ($0["type"] as? String) == "toolCall"
             }
-            let result = responseText
-            responseText = ""
-            pending?.resume(returning: result)
-            pending = nil
+            // A tool-enabled Pi turn first ends the assistant tool-call message,
+            // then runs the tool, then emits a second assistant message with the
+            // final answer. Only the latter can complete this request.
+            if containsToolCall || (message["stopReason"] as? String) == "toolUse" {
+                responseText = ""
+                return
+            }
+            if (message["stopReason"] as? String) == "error" {
+                let detail = (message["errorMessage"] as? String) ?? "unknown provider error"
+                failPending(with: AgentError.provider(detail))
+                return
+            }
+            guard let text = content.first(where: { $0["type"] as? String == "text" })?["text"] as? String else {
+                return
+            }
+            resolvePending(with: text)
+        } else if type == "tool_execution_start",
+                  let toolName = object["toolName"] as? String {
+            log("tool started \(toolName)")
         }
+    }
+
+    private func logUsage(_ message: [String: Any]) {
+        let usage = message["usage"] as? [String: Any] ?? [:]
+        let input = usage["input"] as? NSNumber
+        let cacheRead = usage["cacheRead"] as? NSNumber
+        let cacheWrite = usage["cacheWrite"] as? NSNumber
+        let responseModel = message["responseModel"] as? String ?? message["model"] as? String ?? model
+        log("turn model=\(responseModel) input=\(input?.intValue ?? 0) cacheRead=\(cacheRead?.intValue ?? 0) cacheWrite=\(cacheWrite?.intValue ?? 0)")
+    }
+
+    private func failPending(with error: Error) {
+        guard let pending else { return }
+        self.pending = nil
+        pendingRequestID = nil
+        requestTimeoutTask?.cancel()
+        requestTimeoutTask = nil
+        responseText = ""
+        pending.resume(throwing: error)
     }
 
     private func processEnded(code: Int32) {
@@ -166,6 +273,9 @@ public actor PiAgentProcess {
             pending.resume(throwing: AgentError.exited(code))
             self.pending = nil
         }
+        pendingRequestID = nil
+        requestTimeoutTask?.cancel()
+        requestTimeoutTask = nil
         process = nil
         input = nil
         inputPipe = nil

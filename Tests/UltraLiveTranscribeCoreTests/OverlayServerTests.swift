@@ -2,6 +2,18 @@ import Foundation
 import XCTest
 @testable import UltraLiveTranscribeCore
 
+private actor CoHostStyleCapture {
+    private var style: CoHostStyle?
+
+    func store(_ style: CoHostStyle) {
+        self.style = style
+    }
+
+    func value() -> CoHostStyle? {
+        style
+    }
+}
+
 final class OverlayServerTests: XCTestCase {
     func testTranscriptFrameUsesTheExactFiveFieldSnapshotContract() throws {
         let event = TranscriptEvent(
@@ -97,6 +109,16 @@ final class OverlayServerTests: XCTestCase {
         XCTAssertTrue(html.contains("OBS OVERLAY EDITOR"))
         XCTAssertTrue(html.contains("new URLSearchParams(window.location.search)"))
         XCTAssertTrue(html.contains("/editor/update?"))
+        XCTAssertTrue(html.contains("--cohost-width: 300px"))
+        XCTAssertTrue(html.contains("--cohost-height: 96px"))
+        XCTAssertTrue(html.contains("--cohost-font-size: 12.5px"))
+        XCTAssertTrue(html.contains("id=\"editor-cohost-width\""))
+        XCTAssertTrue(html.contains("id=\"editor-cohost-height\""))
+        XCTAssertTrue(html.contains("id=\"editor-cohost-font\""))
+        XCTAssertTrue(html.contains("id=\"editor-cohost-font\" type=\"range\" min=\"10\" max=\"72\""))
+        XCTAssertTrue(html.contains("clampNumber(style.fontSize, 10, 72, 12.5)"))
+        XCTAssertFalse(html.contains("id=\"cohost-question\""))
+        XCTAssertFalse(html.contains("cohostQuestion"))
     }
 
     func testPublicURLsUseTheFixedLoopbackContract() {
@@ -238,6 +260,44 @@ final class OverlayServerTests: XCTestCase {
             XCTAssertEqual(updated.overlayStyle.fontSize, 72)
             XCTAssertEqual(updated.overlayStyle.alignment, .leading)
             XCTAssertEqual(updated.overlayStyle.backgroundOpacity, 0.25, accuracy: 0.0001)
+            await server.stop()
+        } catch {
+            await server.stop()
+            throw error
+        }
+    }
+
+    func testOverlayEditorUpdatesCoHostPanelSizeThroughLoopbackRoute() async throws {
+        let port = UInt16.random(in: 45_000...49_999)
+        let initial = TranscriptEvent(revision: 3, state: .capturing)
+        let server = OverlayServer(port: port, keepaliveInterval: 60)
+        let capture = CoHostStyleCapture()
+        server.setEditorUpdateHandler { update in
+            if let style = update.coHostStyle {
+                Task { await capture.store(style) }
+            }
+        }
+
+        do {
+            try await server.start(initial: initial)
+            let editorURL = URL(string: "http://127.0.0.1:\(port)/editor/update?target=cohost&x=0.23&y=0.67&width=520&height=155&font=21.5&visible=false")!
+            let (_, response) = try await URLSession.shared.data(from: editorURL)
+            let http = try XCTUnwrap(response as? HTTPURLResponse)
+            XCTAssertEqual(http.statusCode, 204)
+
+            var updated: CoHostStyle?
+            for _ in 0..<20 {
+                updated = await capture.value()
+                if updated != nil { break }
+                try await Task.sleep(for: .milliseconds(10))
+            }
+            let style = try XCTUnwrap(updated)
+            XCTAssertEqual(style.positionX, 0.23, accuracy: 0.0001)
+            XCTAssertEqual(style.positionY, 0.67, accuracy: 0.0001)
+            XCTAssertEqual(style.width, 520, accuracy: 0.0001)
+            XCTAssertEqual(style.height, 155, accuracy: 0.0001)
+            XCTAssertEqual(style.fontSize, 21.5, accuracy: 0.0001)
+            XCTAssertFalse(style.visible)
             await server.stop()
         } catch {
             await server.stop()

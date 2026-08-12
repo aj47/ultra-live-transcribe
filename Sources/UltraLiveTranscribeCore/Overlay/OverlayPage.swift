@@ -21,6 +21,9 @@ enum OverlayPage {
           --caption-width: 0.70;
           --cohost-x: 0.02;
           --cohost-y: 0.72;
+          --cohost-width: 300px;
+          --cohost-height: 96px;
+          --cohost-font-size: 12.5px;
           --cohost-visible: 1;
           font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
         }
@@ -175,8 +178,10 @@ enum OverlayPage {
           position: absolute;
           left: calc(var(--cohost-x) * 100vw);
           top: calc(var(--cohost-y) * 100vh);
-          width: 300px;
-          max-width: min(300px, 36vw);
+          width: min(var(--cohost-width), 90vw);
+          height: min(var(--cohost-height), 90vh);
+          box-sizing: border-box;
+          overflow: hidden;
           background: rgba(0, 0, 0, 0.72);
           border-radius: 10px;
           padding: 11px 14px 13px;
@@ -216,31 +221,13 @@ enum OverlayPage {
         }
 
         .cohost-topic {
-          font-size: 12.5px;
+          font-size: var(--cohost-font-size);
           font-weight: 650;
           color: rgba(255,255,255,0.88);
           line-height: 1.3;
-          margin-bottom: 8px;
           overflow: hidden;
           display: -webkit-box;
           -webkit-line-clamp: 2;
-          -webkit-box-orient: vertical;
-        }
-
-        .cohost-divider {
-          height: 1px;
-          background: rgba(255,255,255,0.10);
-          margin-bottom: 8px;
-        }
-
-        .cohost-question {
-          font-size: 13.5px;
-          font-weight: 500;
-          color: #56d9a0;
-          line-height: 1.42;
-          overflow: hidden;
-          display: -webkit-box;
-          -webkit-line-clamp: 4;
           -webkit-box-orient: vertical;
         }
 
@@ -277,6 +264,18 @@ enum OverlayPage {
           <input id="editor-background" type="range" min="0" max="80" step="5">
           <span class="editor-value" id="editor-background-value"></span>
         </label>
+        <label class="editor-control">Panel W
+          <input id="editor-cohost-width" type="range" min="180" max="720" step="10">
+          <span class="editor-value" id="editor-cohost-width-value"></span>
+        </label>
+        <label class="editor-control">Panel H
+          <input id="editor-cohost-height" type="range" min="60" max="360" step="5">
+          <span class="editor-value" id="editor-cohost-height-value"></span>
+        </label>
+        <label class="editor-control">Panel Font
+          <input id="editor-cohost-font" type="range" min="10" max="72" step="0.5">
+          <span class="editor-value" id="editor-cohost-font-value"></span>
+        </label>
         <label class="editor-control">
           <input id="editor-cohost-visible" type="checkbox" checked>
           Co-host
@@ -292,8 +291,6 @@ enum OverlayPage {
           <span class="cohost-badge">Co-host</span>
         </div>
         <div class="cohost-topic" id="cohost-topic"></div>
-        <div class="cohost-divider"></div>
-        <div class="cohost-question" id="cohost-question"></div>
       </div>
       <script>
         (() => {
@@ -305,7 +302,6 @@ enum OverlayPage {
           const partial = document.getElementById("partial");
           const cohostPanel = document.getElementById("cohost-panel");
           const cohostTopic = document.getElementById("cohost-topic");
-          const cohostQuestion = document.getElementById("cohost-question");
           const editorMode = new URLSearchParams(window.location.search).get("edit") === "1";
           const editorFont = document.getElementById("editor-font");
           const editorFontValue = document.getElementById("editor-font-value");
@@ -315,6 +311,12 @@ enum OverlayPage {
           const editorAlignment = document.getElementById("editor-alignment");
           const editorBackground = document.getElementById("editor-background");
           const editorBackgroundValue = document.getElementById("editor-background-value");
+          const editorCohostWidth = document.getElementById("editor-cohost-width");
+          const editorCohostWidthValue = document.getElementById("editor-cohost-width-value");
+          const editorCohostHeight = document.getElementById("editor-cohost-height");
+          const editorCohostHeightValue = document.getElementById("editor-cohost-height-value");
+          const editorCohostFont = document.getElementById("editor-cohost-font");
+          const editorCohostFontValue = document.getElementById("editor-cohost-font-value");
           const editorCohostVisible = document.getElementById("editor-cohost-visible");
           let revision = -1;
           let committedWords = [];
@@ -329,7 +331,14 @@ enum OverlayPage {
             positionY: 0.94,
             captionWidth: 0.70,
           };
-          let cohostStyle = { positionX: 0.02, positionY: 0.72, visible: true };
+          let cohostStyle = {
+            positionX: 0.02,
+            positionY: 0.72,
+            width: 300,
+            height: 96,
+            fontSize: 12.5,
+            visible: true,
+          };
           let dragState = null;
           let editorFrame = 0;
 
@@ -350,6 +359,12 @@ enum OverlayPage {
             editorAlignment.value = overlayStyle.alignment;
             editorBackground.value = String(Math.round(overlayStyle.backgroundOpacity * 100));
             editorBackgroundValue.textContent = `${Math.round(overlayStyle.backgroundOpacity * 100)}%`;
+            editorCohostWidth.value = String(Math.round(cohostStyle.width));
+            editorCohostWidthValue.textContent = `${Math.round(cohostStyle.width)}px`;
+            editorCohostHeight.value = String(Math.round(cohostStyle.height));
+            editorCohostHeightValue.textContent = `${Math.round(cohostStyle.height)}px`;
+            editorCohostFont.value = String(cohostStyle.fontSize);
+            editorCohostFontValue.textContent = `${cohostStyle.fontSize}px`;
             editorCohostVisible.checked = cohostStyle.visible !== false;
           };
 
@@ -379,9 +394,25 @@ enum OverlayPage {
             cohostStyle = { ...cohostStyle, ...style };
             const x = clampNumber(style.positionX, 0, 1, 0.02);
             const y = clampNumber(style.positionY, 0, 1, 0.72);
+            const width = clampNumber(style.width, 180, 720, 300);
+            const height = clampNumber(style.height, 60, 360, 96);
+            const fontSize = clampNumber(style.fontSize, 10, 72, 12.5);
+            cohostStyle = {
+              ...cohostStyle,
+              ...style,
+              positionX: x,
+              positionY: y,
+              width,
+              height,
+              fontSize,
+              visible: style.visible !== false,
+            };
             document.documentElement.style.setProperty("--cohost-x", String(x));
             document.documentElement.style.setProperty("--cohost-y", String(y));
-            document.documentElement.style.setProperty("--cohost-visible", style.visible === false ? "0" : "1");
+            document.documentElement.style.setProperty("--cohost-width", `${width}px`);
+            document.documentElement.style.setProperty("--cohost-height", `${height}px`);
+            document.documentElement.style.setProperty("--cohost-font-size", `${fontSize}px`);
+            document.documentElement.style.setProperty("--cohost-visible", cohostStyle.visible ? "1" : "0");
             syncEditorControls();
           };
 
@@ -429,6 +460,9 @@ enum OverlayPage {
               params.set("background", String(style.backgroundOpacity));
             } else {
               params.set("visible", style.visible === false ? "false" : "true");
+              params.set("width", String(style.width));
+              params.set("height", String(style.height));
+              params.set("font", String(style.fontSize));
             }
             fetch(`/editor/update?${params.toString()}`, {
               method: "GET",
@@ -518,7 +552,6 @@ enum OverlayPage {
             if (!snap) return;
             applyCohostStyle(data.style);
             cohostTopic.textContent = typeof snap.topic === "string" ? snap.topic : "";
-            cohostQuestion.textContent = typeof snap.question === "string" ? snap.question : "";
             cohostPanel.classList.add("has-content");
           };
 
@@ -557,6 +590,15 @@ enum OverlayPage {
             editorBackground.addEventListener("input", () => {
               updateCaptionStyle({ backgroundOpacity: Number(editorBackground.value) / 100 });
             });
+            editorCohostWidth.addEventListener("input", () => {
+              updateCohostStyle({ width: Number(editorCohostWidth.value) });
+            });
+            editorCohostHeight.addEventListener("input", () => {
+              updateCohostStyle({ height: Number(editorCohostHeight.value) });
+            });
+            editorCohostFont.addEventListener("input", () => {
+              updateCohostStyle({ fontSize: Number(editorCohostFont.value) });
+            });
             editorCohostVisible.addEventListener("change", () => {
               updateCohostStyle({ visible: editorCohostVisible.checked });
             });
@@ -573,7 +615,6 @@ enum OverlayPage {
             applyCohost({
               snapshot: {
                 topic: "Co-host topic preview",
-                question: "This is where the next audience question will appear.",
               },
               style: cohostStyle,
             });

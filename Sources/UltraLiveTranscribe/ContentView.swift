@@ -446,7 +446,7 @@ struct ContentView: View {
                     settingLabel("Interval", value: "\(Int(model.coHostConfig.intervalSeconds))s")
                     Slider(
                         value: coHostIntervalBinding,
-                        in: 10...120,
+                        in: CoHostConfig.intervalRange,
                         step: 5
                     )
                     .accessibilityLabel("Co-host analysis interval")
@@ -575,7 +575,7 @@ struct ContentView: View {
                     .accessibilityHint("Enter a Twitch Client ID first, or create one using the link above.")
                 }
                 Spacer()
-                Text("1 question / 30s max")
+                Text("1 question / \(Int(model.coHostConfig.intervalSeconds.rounded()))s max")
                     .font(.caption2.monospaced())
                     .foregroundStyle(.secondary)
             }
@@ -784,6 +784,9 @@ struct ContentView: View {
             set: { model.coHostStyle = CoHostStyle(
                 positionX: $0,
                 positionY: model.coHostStyle.positionY,
+                width: model.coHostStyle.width,
+                height: model.coHostStyle.height,
+                fontSize: model.coHostStyle.fontSize,
                 visible: model.coHostStyle.visible
             )}
         )
@@ -795,6 +798,9 @@ struct ContentView: View {
             set: { model.coHostStyle = CoHostStyle(
                 positionX: model.coHostStyle.positionX,
                 positionY: $0,
+                width: model.coHostStyle.width,
+                height: model.coHostStyle.height,
+                fontSize: model.coHostStyle.fontSize,
                 visible: model.coHostStyle.visible
             )}
         )
@@ -806,6 +812,9 @@ struct ContentView: View {
             set: { model.coHostStyle = CoHostStyle(
                 positionX: model.coHostStyle.positionX,
                 positionY: model.coHostStyle.positionY,
+                width: model.coHostStyle.width,
+                height: model.coHostStyle.height,
+                fontSize: model.coHostStyle.fontSize,
                 visible: $0
             )}
         )

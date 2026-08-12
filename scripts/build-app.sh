@@ -27,6 +27,8 @@ ditto "$binary_dir/UltraLiveTranscribe" "$bundle_dir/Contents/MacOS/UltraLiveTra
 ditto "$info_plist" "$bundle_dir/Contents/Info.plist"
 ditto "$project_dir/LICENSE" "$bundle_dir/Contents/Resources/LICENSE.txt"
 ditto "$project_dir/THIRD_PARTY_NOTICES.md" "$bundle_dir/Contents/Resources/THIRD_PARTY_NOTICES.md"
+ditto "$project_dir/Resources/UltraLiveTranscribeExaSearchExtension.ts" \
+    "$bundle_dir/Contents/Resources/UltraLiveTranscribeExaSearchExtension.ts"
 chmod 0755 "$bundle_dir/Contents/MacOS/UltraLiveTranscribe"
 
 codesign \
