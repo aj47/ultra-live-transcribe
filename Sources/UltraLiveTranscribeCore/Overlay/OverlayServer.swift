@@ -52,6 +52,8 @@ public final class OverlayServer: @unchecked Sendable {
     private var latestEvent: TranscriptEvent
     private var latestCoHostSnapshot: CoHostSnapshot?
     private var latestCoHostStyle: CoHostStyle = CoHostStyle()
+    private var latestAvatarStyle = AvatarStyle()
+    private var avatarSheetPath: String?
     private var editorUpdateHandler: (@Sendable (OverlayEditorUpdate) -> Void)?
     private var startContinuation: CheckedContinuation<Void, any Error>?
 
@@ -111,6 +113,16 @@ public final class OverlayServer: @unchecked Sendable {
 
     public func publishCoHost(_ snapshot: CoHostSnapshot, style: CoHostStyle) {
         queue.async { [self] in broadcastCoHostOnQueue(snapshot, style: style) }
+    }
+
+    public func publishAvatar(_ style: AvatarStyle) {
+        queue.async { [self] in broadcastAvatarOnQueue(style.clamped) }
+    }
+
+    /// Points `/avatar/sheet` at a sprite sheet the user explicitly selected.
+    /// Passing `nil` returns the overlay to its built-in vector stand-in.
+    public func setAvatarSheetPath(_ path: String?) {
+        queue.async { [self] in avatarSheetPath = path }
     }
 
     /// Receives style changes made in the browser-based overlay editor.
@@ -364,7 +376,7 @@ public final class OverlayServer: @unchecked Sendable {
                 contentType: "text/html; charset=utf-8",
                 body: Data(OverlayPage.html.utf8),
                 additionalHeaders: [
-                    "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+                    "Content-Security-Policy: default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
                 ],
                 to: client
             )
@@ -372,6 +384,8 @@ public final class OverlayServer: @unchecked Sendable {
             beginEventStream(for: client)
         case "/cohost-events":
             beginCoHostEventStream(for: client)
+        case "/avatar/sheet":
+            sendAvatarSheet(to: client)
         case "/editor/update":
             handleEditorUpdate(target: target, for: client)
         case "/healthz":
@@ -449,9 +463,59 @@ public final class OverlayServer: @unchecked Sendable {
             editorUpdateHandler?(OverlayEditorUpdate(coHostStyle: style))
             sendEditorUpdateAccepted(to: client)
 
+        case "avatar":
+            var style = latestAvatarStyle
+            if let zoneName = values["zone"] {
+                guard zoneName == "chat" || zoneName == "host" else {
+                    sendBadRequest(to: client)
+                    return
+                }
+                let existing = zoneName == "chat" ? style.chatZone : style.hostZone
+                let zone = AvatarZone(
+                    x: finiteDouble(values["x"]) ?? existing.x,
+                    y: finiteDouble(values["y"]) ?? existing.y,
+                    width: finiteDouble(values["w"]) ?? existing.width,
+                    height: finiteDouble(values["h"]) ?? existing.height,
+                    enabled: values["enabled"].flatMap(Bool.init) ?? existing.enabled
+                )
+                if zoneName == "chat" { style.chatZone = zone } else { style.hostZone = zone }
+            } else {
+                if let value = finiteDouble(values["x"]) { style.homeX = value }
+                if let value = finiteDouble(values["y"]) { style.homeY = value }
+                if let value = finiteDouble(values["scale"]) { style.scale = value }
+                if let value = values["enabled"].flatMap(Bool.init) { style.enabled = value }
+                if let value = AvatarPlacement(rawValue: values["placement"] ?? "") {
+                    style.placement = value
+                }
+            }
+            style = style.clamped
+            latestAvatarStyle = style
+            broadcastAvatarOnQueue(style)
+            editorUpdateHandler?(OverlayEditorUpdate(avatarStyle: style))
+            sendEditorUpdateAccepted(to: client)
+
         default:
             sendBadRequest(to: client)
         }
+    }
+
+    private func sendAvatarSheet(to client: Client) {
+        guard let avatarSheetPath,
+              let sheet = try? AvatarSheetLoader.load(path: avatarSheetPath) else {
+            sendResponse(
+                status: "404 Not Found",
+                contentType: "text/plain; charset=utf-8",
+                body: Data("No sprite sheet is configured.\n".utf8),
+                to: client
+            )
+            return
+        }
+        sendResponse(
+            status: "200 OK",
+            contentType: sheet.contentType,
+            body: sheet.data,
+            to: client
+        )
     }
 
     private func finiteDouble(_ value: String?) -> Double? {
@@ -491,6 +555,7 @@ public final class OverlayServer: @unchecked Sendable {
         ].joined(separator: "\r\n")
         var initial = Data(headers.utf8)
         initial.append(OverlayEventEncoding.transcriptFrame(latestEvent))
+        initial.append(OverlayEventEncoding.avatarFrame(latestAvatarStyle))
         if let cohost = latestCoHostSnapshot {
             initial.append(OverlayEventEncoding.coHostFrame(cohost, style: latestCoHostStyle))
         }
@@ -530,6 +595,15 @@ public final class OverlayServer: @unchecked Sendable {
         latestCoHostStyle = style
         guard lifecycle == .running else { return }
         let frame = OverlayEventEncoding.coHostFrame(snapshot, style: style)
+        for client in clients.values where client.isAnyEventStream {
+            enqueueEvent(frame, for: client)
+        }
+    }
+
+    private func broadcastAvatarOnQueue(_ style: AvatarStyle) {
+        latestAvatarStyle = style
+        guard lifecycle == .running else { return }
+        let frame = OverlayEventEncoding.avatarFrame(style)
         for client in clients.values where client.isAnyEventStream {
             enqueueEvent(frame, for: client)
         }
@@ -621,13 +695,16 @@ public final class OverlayServer: @unchecked Sendable {
 public struct OverlayEditorUpdate: Sendable {
     public let overlayStyle: OverlayStyle?
     public let coHostStyle: CoHostStyle?
+    public let avatarStyle: AvatarStyle?
 
     public init(
         overlayStyle: OverlayStyle? = nil,
-        coHostStyle: CoHostStyle? = nil
+        coHostStyle: CoHostStyle? = nil,
+        avatarStyle: AvatarStyle? = nil
     ) {
         self.overlayStyle = overlayStyle
         self.coHostStyle = coHostStyle
+        self.avatarStyle = avatarStyle
     }
 }
 
@@ -662,6 +739,13 @@ enum OverlayEventEncoding {
         }
         var frame = Data("event: cohost\ndata: ".utf8)
         frame.append(jsonData(Payload(snapshot: snapshot, style: style)))
+        frame.append(Data("\n\n".utf8))
+        return frame
+    }
+
+    static func avatarFrame(_ style: AvatarStyle) -> Data {
+        var frame = Data("event: avatar\ndata: ".utf8)
+        frame.append(jsonData(style))
         frame.append(Data("\n\n".utf8))
         return frame
     }

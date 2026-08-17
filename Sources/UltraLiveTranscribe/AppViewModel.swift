@@ -72,6 +72,8 @@ final class AppViewModel: ObservableObject {
         static let coHostConfig = "coHostConfig"
         static let coHostStyle = "coHostStyle"
         static let twitchChatConfig = "twitchChatConfig"
+        static let avatarStyle = "avatarStyle"
+        static let avatarSheetPath = "avatarSheetPath"
     }
 
     @Published private(set) var sources: [AudioSourceDescriptor] = []
@@ -111,6 +113,21 @@ final class AppViewModel: ObservableObject {
                     twitchChatConfig.postQuestions && twitchConnectionState.isConnected
                 )
             }
+        }
+    }
+    @Published var avatarStyle: AvatarStyle {
+        didSet {
+            let style = avatarStyle.clamped
+            if let data = try? JSONEncoder().encode(style) {
+                defaults.set(data, forKey: PreferenceKey.avatarStyle)
+            }
+            overlayServer.publishAvatar(style)
+        }
+    }
+    @Published private(set) var avatarSheetPath: String? {
+        didSet {
+            defaults.set(avatarSheetPath, forKey: PreferenceKey.avatarSheetPath)
+            overlayServer.setAvatarSheetPath(avatarSheetPath)
         }
     }
     @Published private(set) var latestCoHostSnapshot: CoHostSnapshot?
@@ -207,10 +224,35 @@ final class AppViewModel: ObservableObject {
         let savedTwitchChatConfig = defaults.data(forKey: PreferenceKey.twitchChatConfig)
             .flatMap { try? JSONDecoder().decode(TwitchChatConfig.self, from: $0) }
             ?? TwitchChatConfig()
+        let savedAvatarStyle = defaults.data(forKey: PreferenceKey.avatarStyle)
+            .flatMap { try? JSONDecoder().decode(AvatarStyle.self, from: $0) }?
+            .clamped ?? AvatarStyle()
+        // A sheet the user moved or deleted between launches falls back to the
+        // built-in vector avatar instead of leaving a dead image reference.
+        let savedSheetPath = defaults.string(forKey: PreferenceKey.avatarSheetPath)
+            .flatMap { FileManager.default.isReadableFile(atPath: $0) ? $0 : nil }
+
         self.coHostAgent = CoHostAgent(config: savedCoHostConfig)
         coHostConfig = savedCoHostConfig
         coHostStyle = savedCoHostStyle
         twitchChatConfig = savedTwitchChatConfig
+        avatarStyle = savedSheetPath == nil
+            ? AvatarStyle(
+                enabled: savedAvatarStyle.enabled,
+                placement: savedAvatarStyle.placement,
+                homeX: savedAvatarStyle.homeX,
+                homeY: savedAvatarStyle.homeY,
+                scale: savedAvatarStyle.scale,
+                frameRate: savedAvatarStyle.frameRate,
+                speechBubbles: savedAvatarStyle.speechBubbles,
+                deliversToPanel: savedAvatarStyle.deliversToPanel,
+                gestures: savedAvatarStyle.gestures,
+                chatZone: savedAvatarStyle.chatZone,
+                hostZone: savedAvatarStyle.hostZone,
+                sheet: nil
+            )
+            : savedAvatarStyle
+        avatarSheetPath = savedSheetPath
 
         latencyPreset = savedLatency
         overlayStyle = savedStyle
@@ -283,8 +325,14 @@ final class AppViewModel: ObservableObject {
                         overlayServer.publishCoHost(snapshot, style: style)
                     }
                 }
+                if let style = update.avatarStyle {
+                    avatarStyle = style
+                }
             }
         }
+
+        overlayServer.setAvatarSheetPath(avatarSheetPath)
+        overlayServer.publishAvatar(avatarStyle)
 
         // Register the transcript provider so the co-host agent can pull current text each tick.
         let lock = committedTextLock
@@ -656,6 +704,44 @@ final class AppViewModel: ObservableObject {
         } catch {
             presentError(error)
         }
+    }
+
+    var avatarSheetName: String? {
+        avatarSheetPath.map { URL(fileURLWithPath: $0).lastPathComponent }
+    }
+
+    /// Adopts a sprite sheet the user picked. The image is validated up front so
+    /// a bad file surfaces in the app instead of silently blanking the overlay.
+    func selectAvatarSheet(path: String, columns: Int? = nil, rows: Int? = nil) {
+        do {
+            _ = try AvatarSheetLoader.load(path: path)
+        } catch {
+            presentError(error)
+            return
+        }
+        let revision = (avatarStyle.sheet?.revision ?? 0) + 1
+        var style = avatarStyle
+        style.sheet = AvatarSheetLoader.describe(
+            path: path,
+            columns: columns,
+            rows: rows,
+            revision: revision
+        )
+        avatarSheetPath = path
+        avatarStyle = style
+    }
+
+    /// Re-reads the current sheet with a new grid, keeping every other setting.
+    func updateAvatarSheetGrid(columns: Int, rows: Int) {
+        guard let path = avatarSheetPath else { return }
+        selectAvatarSheet(path: path, columns: columns, rows: rows)
+    }
+
+    func clearAvatarSheet() {
+        var style = avatarStyle
+        style.sheet = nil
+        avatarSheetPath = nil
+        avatarStyle = style
     }
 
     func clearTranscript() { Task { await engine.clearTranscript() } }
