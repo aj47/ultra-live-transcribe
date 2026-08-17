@@ -88,6 +88,27 @@ The co-host interval controls both analysis cadence and automatic Twitch questio
 posting, from 10 seconds up to 10 minutes. A queued question replaces an older
 queued question while that interval is active.
 
+### Screen vision
+
+**Screen Vision** (on by default, toggleable in co-host settings) attaches a
+still of the main display to every analysis, so the co-host can react to what
+the audience is actually looking at instead of the transcript alone. The app's
+own windows are excluded from the capture, and the still is downscaled to 1024
+pixels on its longest edge and JPEG encoded to keep each turn cheap. Because a
+fresh screenshot arrives every interval, the co-host resets Pi's conversation
+each vision turn and carries continuity through the previous topic and question
+in the prompt; otherwise old screenshots would fill the context window.
+
+Vision needs the Screen Recording permission, which macOS requests on the first
+capture. If it is denied or capture otherwise fails, the analysis silently falls
+back to transcript-only rather than skipping a turn.
+
+Pi drops images before sending whenever its model catalog marks the selected
+model text-only. `cheapseek` is a 9Router combo that reports no capabilities, so
+its entry in `~/.pi/agent/models.json` must read `"input": ["text", "image"]` —
+9Router then routes any request carrying an image to a vision-capable member of
+the combo.
+
 By default the extension reads the Exa URL and credential from
 `~/.agents/mcp.json`; `EXA_MCP_URL` can override the URL, and
 `EXA_MCP_CONFIG` can point to another config file. Keep that configuration out
@@ -177,6 +198,12 @@ and press Refresh. To change devices, make an explicit selection from the menu.
 
 **Microphone access is denied:** enable Ultra Live Transcribe in **System
 Settings → Privacy & Security → Microphone**, quit, and reopen the signed app.
+
+**The co-host ignores the screen:** enable Ultra Live Transcribe in **System
+Settings → Privacy & Security → Screen Recording**, then quit and reopen it.
+`/tmp/ultra-cohost.log` records `screenshot captured` or `screenshot failed` for
+each analysis. If capture succeeds but replies stay screen-blind, check that the
+selected model advertises image input in `~/.pi/agent/models.json`.
 
 **Input is silent:** verify the selected input's level. For BlackHole, confirm
 OBS Monitoring Device and **Monitor and Output** are both configured. The app

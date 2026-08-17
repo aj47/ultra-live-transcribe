@@ -15,17 +15,22 @@ public struct CoHostConfig: Codable, Equatable, Sendable {
     public var model: String
     public var intervalSeconds: TimeInterval
     public var enabled: Bool
+    /// Attaches a still of the main display to every analysis. Requires the
+    /// Screen Recording permission; capture failures fall back to transcript-only.
+    public var visionEnabled: Bool
 
     public init(
         baseURL: String = CoHostConfig.defaultBaseURL,
         apiKey: String = "",
         model: String = CoHostConfig.defaultModel,
         intervalSeconds: TimeInterval = CoHostConfig.defaultInterval,
-        enabled: Bool = false
+        enabled: Bool = false,
+        visionEnabled: Bool = true
     ) {
         self.baseURL = baseURL
         self.apiKey = apiKey
         self.model = model
+        self.visionEnabled = visionEnabled
         self.intervalSeconds = min(
             max(
                 intervalSeconds.isFinite ? intervalSeconds : Self.defaultInterval,
@@ -42,6 +47,7 @@ public struct CoHostConfig: Codable, Equatable, Sendable {
         case model
         case intervalSeconds
         case enabled
+        case visionEnabled
     }
 
     public init(from decoder: Decoder) throws {
@@ -55,7 +61,8 @@ public struct CoHostConfig: Codable, Equatable, Sendable {
             apiKey: try container.decodeIfPresent(String.self, forKey: .apiKey) ?? "",
             model: restoredModel,
             intervalSeconds: try container.decodeIfPresent(TimeInterval.self, forKey: .intervalSeconds) ?? Self.defaultInterval,
-            enabled: try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? false
+            enabled: try container.decodeIfPresent(Bool.self, forKey: .enabled) ?? false,
+            visionEnabled: try container.decodeIfPresent(Bool.self, forKey: .visionEnabled) ?? true
         )
     }
 }
@@ -85,9 +92,9 @@ public struct CoHostSnapshot: Codable, Equatable, Sendable {
 public struct CoHostStyle: Codable, Equatable, Sendable {
     public static let positionXRange = 0.0...1.0
     public static let positionYRange = 0.0...1.0
-    public static let widthRange = 180.0...720.0
-    public static let heightRange = 60.0...360.0
-    public static let fontSizeRange = 10.0...72.0
+    public static let widthRange = 180.0...1280.0
+    public static let heightRange = 60.0...720.0
+    public static let fontSizeRange = 10.0...120.0
 
     /// Horizontal left-edge of the panel as a fraction of canvas width.
     public var positionX: Double
@@ -97,7 +104,7 @@ public struct CoHostStyle: Codable, Equatable, Sendable {
     public var width: Double
     /// Height of the panel in overlay pixels.
     public var height: Double
-    /// Topic font size in overlay pixels.
+    /// Co-host panel font size in overlay pixels.
     public var fontSize: Double
     public var visible: Bool
 

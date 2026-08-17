@@ -24,6 +24,7 @@ enum OverlayPage {
           --cohost-width: 300px;
           --cohost-height: 96px;
           --cohost-font-size: 12.5px;
+          --cohost-copy-scale: 1;
           --cohost-visible: 1;
           font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", system-ui, sans-serif;
         }
@@ -176,10 +177,10 @@ enum OverlayPage {
 
         #cohost-panel {
           position: absolute;
-          left: calc(var(--cohost-x) * 100vw);
-          top: calc(var(--cohost-y) * 100vh);
-          width: min(var(--cohost-width), 90vw);
-          height: min(var(--cohost-height), 90vh);
+          left: max(0px, min(calc(var(--cohost-x) * 100vw), calc(100vw - 180px)));
+          top: max(0px, min(calc(var(--cohost-y) * 100vh), calc(100vh - 60px)));
+          width: min(var(--cohost-width), max(180px, calc((1 - var(--cohost-x)) * 100vw - 16px)));
+          height: min(var(--cohost-height), max(60px, calc((1 - var(--cohost-y)) * 100vh - 16px)));
           box-sizing: border-box;
           overflow: hidden;
           background: rgba(0, 0, 0, 0.72);
@@ -189,12 +190,13 @@ enum OverlayPage {
           border: 1px solid rgba(255,255,255,0.08);
           opacity: var(--cohost-visible);
           display: none;
+          flex-direction: column;
           pointer-events: none;
           z-index: 3;
         }
 
         body.editor-mode #cohost-panel {
-          display: block;
+          display: flex;
           pointer-events: auto;
           cursor: grab;
           outline: 1px dashed rgba(86,217,160,0.82);
@@ -202,10 +204,11 @@ enum OverlayPage {
         }
 
         #cohost-panel.has-content {
-          display: block;
+          display: flex;
         }
 
         .cohost-header {
+          flex: 0 0 auto;
           display: flex;
           align-items: center;
           gap: 6px;
@@ -220,15 +223,63 @@ enum OverlayPage {
           text-transform: uppercase;
         }
 
+        .cohost-copy {
+          flex: 1 1 auto;
+          min-height: 0;
+          overflow: hidden;
+          display: flex;
+          flex-direction: column;
+          gap: 5px;
+        }
+
+        .cohost-history {
+          flex: 0 0 auto;
+          min-height: 0;
+          overflow: hidden;
+          display: flex;
+          flex-direction: column;
+          gap: 2px;
+        }
+
+        .cohost-history-title {
+          overflow: hidden;
+          color: rgba(255,255,255,0.30);
+          font-size: calc(var(--cohost-font-size) * 0.72 * var(--cohost-copy-scale));
+          font-weight: 500;
+          line-height: 1.12;
+          white-space: nowrap;
+          text-overflow: ellipsis;
+        }
+
+        .cohost-history-title::before {
+          content: "";
+          display: inline-block;
+          width: 0.32em;
+          height: 0.32em;
+          margin: 0 0.45em 0.08em 0.05em;
+          border-radius: 50%;
+          background: currentColor;
+          vertical-align: middle;
+        }
+
         .cohost-topic {
-          font-size: var(--cohost-font-size);
+          flex: 0 0 auto;
+          font-size: calc(var(--cohost-font-size) * var(--cohost-copy-scale));
           font-weight: 650;
           color: rgba(255,255,255,0.88);
-          line-height: 1.3;
+          line-height: 1.18;
           overflow: hidden;
           display: -webkit-box;
-          -webkit-line-clamp: 2;
+          -webkit-line-clamp: 4;
           -webkit-box-orient: vertical;
+          overflow-wrap: anywhere;
+        }
+
+        /* The title should be able to use the full panel instead of being
+           cut off by the compact headline clamp. */
+        .cohost-copy[data-content-count="1"] > :not([hidden]) {
+          flex: 1 1 auto;
+          -webkit-line-clamp: 8;
         }
 
       </style>
@@ -265,15 +316,15 @@ enum OverlayPage {
           <span class="editor-value" id="editor-background-value"></span>
         </label>
         <label class="editor-control">Panel W
-          <input id="editor-cohost-width" type="range" min="180" max="720" step="10">
+          <input id="editor-cohost-width" type="range" min="180" max="1280" step="10">
           <span class="editor-value" id="editor-cohost-width-value"></span>
         </label>
         <label class="editor-control">Panel H
-          <input id="editor-cohost-height" type="range" min="60" max="360" step="5">
+          <input id="editor-cohost-height" type="range" min="60" max="720" step="5">
           <span class="editor-value" id="editor-cohost-height-value"></span>
         </label>
         <label class="editor-control">Panel Font
-          <input id="editor-cohost-font" type="range" min="10" max="72" step="0.5">
+          <input id="editor-cohost-font" type="range" min="10" max="120" step="0.5">
           <span class="editor-value" id="editor-cohost-font-value"></span>
         </label>
         <label class="editor-control">
@@ -286,11 +337,14 @@ enum OverlayPage {
           <span id="committed"></span><span id="partial"></span>
         </div>
       </div>
-      <div id="cohost-panel" role="complementary" aria-label="Co-host">
+      <div id="cohost-panel" role="complementary" aria-label="Co-host topic">
         <div class="cohost-header">
           <span class="cohost-badge">Co-host</span>
         </div>
-        <div class="cohost-topic" id="cohost-topic"></div>
+        <div class="cohost-copy">
+          <div class="cohost-history" id="cohost-history" aria-label="Previous co-host topics"></div>
+          <div class="cohost-topic" id="cohost-topic"></div>
+        </div>
       </div>
       <script>
         (() => {
@@ -301,7 +355,10 @@ enum OverlayPage {
           const committed = document.getElementById("committed");
           const partial = document.getElementById("partial");
           const cohostPanel = document.getElementById("cohost-panel");
+          const cohostCopy = document.querySelector(".cohost-copy");
+          const cohostHistory = document.getElementById("cohost-history");
           const cohostTopic = document.getElementById("cohost-topic");
+          const cohostFields = [cohostHistory, cohostTopic];
           const editorMode = new URLSearchParams(window.location.search).get("edit") === "1";
           const editorFont = document.getElementById("editor-font");
           const editorFontValue = document.getElementById("editor-font-value");
@@ -322,6 +379,8 @@ enum OverlayPage {
           let committedWords = [];
           let partialWords = [];
           let editorPlaceholder = false;
+          let previousTopics = [];
+          let currentTopic = "";
           let overlayStyle = {
             lineCount: 2,
             fontSize: 60,
@@ -341,6 +400,7 @@ enum OverlayPage {
           };
           let dragState = null;
           let editorFrame = 0;
+          let cohostFitFrame = 0;
 
           const clampNumber = (value, minimum, maximum, fallback) => {
             const number = Number(value);
@@ -394,9 +454,9 @@ enum OverlayPage {
             cohostStyle = { ...cohostStyle, ...style };
             const x = clampNumber(style.positionX, 0, 1, 0.02);
             const y = clampNumber(style.positionY, 0, 1, 0.72);
-            const width = clampNumber(style.width, 180, 720, 300);
-            const height = clampNumber(style.height, 60, 360, 96);
-            const fontSize = clampNumber(style.fontSize, 10, 72, 12.5);
+            const width = clampNumber(style.width, 180, 1280, 300);
+            const height = clampNumber(style.height, 60, 720, 96);
+            const fontSize = clampNumber(style.fontSize, 10, 120, 12.5);
             cohostStyle = {
               ...cohostStyle,
               ...style,
@@ -414,6 +474,39 @@ enum OverlayPage {
             document.documentElement.style.setProperty("--cohost-font-size", `${fontSize}px`);
             document.documentElement.style.setProperty("--cohost-visible", cohostStyle.visible ? "1" : "0");
             syncEditorControls();
+            scheduleCohostFit();
+          };
+
+          const fitCohostCopy = () => {
+            const visibleFields = cohostFields.filter((field) => !field.hidden && field.textContent);
+            document.documentElement.style.setProperty("--cohost-copy-scale", "1");
+            if (!visibleFields.length) return;
+
+            const fits = () => visibleFields.every((field) => (
+              field.scrollHeight <= field.clientHeight + 1
+            ));
+            if (fits()) return;
+
+            let lower = 0.25;
+            let upper = 1;
+            for (let index = 0; index < 10; index += 1) {
+              const candidate = (lower + upper) / 2;
+              document.documentElement.style.setProperty("--cohost-copy-scale", String(candidate));
+              if (fits()) {
+                lower = candidate;
+              } else {
+                upper = candidate;
+              }
+            }
+            document.documentElement.style.setProperty("--cohost-copy-scale", String(lower));
+          };
+
+          const scheduleCohostFit = () => {
+            if (cohostFitFrame) window.cancelAnimationFrame(cohostFitFrame);
+            cohostFitFrame = window.requestAnimationFrame(() => {
+              cohostFitFrame = 0;
+              fitCohostCopy();
+            });
           };
 
           const wordsFrom = (value) => (
@@ -548,11 +641,30 @@ enum OverlayPage {
 
           const applyCohost = (data) => {
             if (!data || typeof data !== "object") return;
+            if (data.style) applyCohostStyle(data.style);
             const snap = data.snapshot;
             if (!snap) return;
-            applyCohostStyle(data.style);
-            cohostTopic.textContent = typeof snap.topic === "string" ? snap.topic : "";
-            cohostPanel.classList.add("has-content");
+            const nextTopic = typeof snap.topic === "string" ? snap.topic.trim() : "";
+            if (currentTopic && nextTopic && currentTopic !== nextTopic) {
+              previousTopics = [currentTopic, ...previousTopics.filter((topic) => topic !== currentTopic)]
+                .slice(0, 3);
+            }
+            currentTopic = nextTopic;
+            cohostTopic.textContent = currentTopic;
+            cohostHistory.replaceChildren(...previousTopics.map((topic) => {
+              const element = document.createElement("div");
+              element.className = "cohost-history-title";
+              element.textContent = topic;
+              return element;
+            }));
+            cohostFields.forEach((field) => {
+              field.hidden = !field.textContent;
+            });
+            const contentCount = cohostFields.filter((field) => !field.hidden).length;
+            cohostCopy.dataset.contentCount = String(contentCount);
+            const hasContent = Boolean(cohostTopic.textContent);
+            cohostPanel.classList.toggle("has-content", hasContent);
+            scheduleCohostFit();
           };
 
           const source = new EventSource("/events");
@@ -563,6 +675,11 @@ enum OverlayPage {
           source.addEventListener("cohost", (event) => {
             try { applyCohost(JSON.parse(event.data)); } catch (_) {}
           });
+
+          if (typeof ResizeObserver === "function") {
+            new ResizeObserver(scheduleCohostFit).observe(cohostPanel);
+          }
+          window.addEventListener("resize", scheduleCohostFit);
 
           if (editorMode) {
             document.body.classList.add("editor-mode");
@@ -620,6 +737,15 @@ enum OverlayPage {
             });
             editorPlaceholder = true;
             syncEditorControls();
+
+            fetch("/editor/state", { cache: "no-store" })
+              .then((response) => response.ok ? response.json() : null)
+              .then((state) => {
+                if (!state) return;
+                applyStyle(state.overlayStyle);
+                applyCohostStyle(state.coHostStyle);
+              })
+              .catch(() => {});
           }
         })();
       </script>

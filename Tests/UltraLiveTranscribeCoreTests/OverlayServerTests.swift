@@ -115,10 +115,21 @@ final class OverlayServerTests: XCTestCase {
         XCTAssertTrue(html.contains("id=\"editor-cohost-width\""))
         XCTAssertTrue(html.contains("id=\"editor-cohost-height\""))
         XCTAssertTrue(html.contains("id=\"editor-cohost-font\""))
-        XCTAssertTrue(html.contains("id=\"editor-cohost-font\" type=\"range\" min=\"10\" max=\"72\""))
-        XCTAssertTrue(html.contains("clampNumber(style.fontSize, 10, 72, 12.5)"))
+        XCTAssertTrue(html.contains("id=\"editor-cohost-width\" type=\"range\" min=\"180\" max=\"1280\""))
+        XCTAssertTrue(html.contains("id=\"editor-cohost-height\" type=\"range\" min=\"60\" max=\"720\""))
+        XCTAssertTrue(html.contains("id=\"editor-cohost-font\" type=\"range\" min=\"10\" max=\"120\""))
+        XCTAssertTrue(html.contains("clampNumber(style.width, 180, 1280, 300)"))
+        XCTAssertTrue(html.contains("clampNumber(style.height, 60, 720, 96)"))
+        XCTAssertTrue(html.contains("clampNumber(style.fontSize, 10, 120, 12.5)"))
+        XCTAssertTrue(html.contains("id=\"cohost-topic\""))
+        XCTAssertFalse(html.contains("id=\"cohost-summary\""))
         XCTAssertFalse(html.contains("id=\"cohost-question\""))
+        XCTAssertFalse(html.contains("cohostSummary"))
         XCTAssertFalse(html.contains("cohostQuestion"))
+        XCTAssertTrue(html.contains(".cohost-copy[data-content-count=\"1\"]"))
+        XCTAssertTrue(html.contains("field.hidden = !field.textContent"))
+        XCTAssertTrue(html.contains("-webkit-line-clamp: 8"))
+        XCTAssertTrue(html.contains("cohostPanel.classList.toggle(\"has-content\", hasContent)"))
     }
 
     func testPublicURLsUseTheFixedLoopbackContract() {
@@ -298,6 +309,41 @@ final class OverlayServerTests: XCTestCase {
             XCTAssertEqual(style.height, 155, accuracy: 0.0001)
             XCTAssertEqual(style.fontSize, 21.5, accuracy: 0.0001)
             XCTAssertFalse(style.visible)
+            await server.stop()
+        } catch {
+            await server.stop()
+            throw error
+        }
+    }
+
+    func testEditorStateRestoresPersistedStylesWithoutCoHostSnapshot() async throws {
+        let port = UInt16.random(in: 45_000...49_999)
+        let savedStyle = CoHostStyle(
+            positionX: 0.23,
+            positionY: 0.67,
+            width: 520,
+            height: 155,
+            fontSize: 21.5,
+            visible: false
+        )
+        let server = OverlayServer(port: port, keepaliveInterval: 60)
+
+        do {
+            try await server.start(
+                initial: TranscriptEvent(revision: 3, state: .capturing),
+                coHostStyle: savedStyle
+            )
+
+            let editorStateURL = URL(string: "http://127.0.0.1:\(port)/editor/state")!
+            let (data, response) = try await URLSession.shared.data(from: editorStateURL)
+            XCTAssertEqual((response as? HTTPURLResponse)?.statusCode, 200)
+
+            struct Payload: Decodable {
+                let overlayStyle: OverlayStyle
+                let coHostStyle: CoHostStyle
+            }
+            let payload = try JSONDecoder().decode(Payload.self, from: data)
+            XCTAssertEqual(payload.coHostStyle, savedStyle)
             await server.stop()
         } catch {
             await server.stop()

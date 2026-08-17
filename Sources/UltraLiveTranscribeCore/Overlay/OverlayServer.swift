@@ -72,10 +72,14 @@ public final class OverlayServer: @unchecked Sendable {
         clients.values.forEach { $0.connection.cancel() }
     }
 
-    public func start(initial: TranscriptEvent) async throws {
+    public func start(
+        initial: TranscriptEvent,
+        coHostStyle: CoHostStyle = CoHostStyle()
+    ) async throws {
         try await withCheckedThrowingContinuation { continuation in
             queue.async { [self] in
                 latestEvent = initial
+                latestCoHostStyle = coHostStyle
                 startOnQueue(continuation)
             }
         }
@@ -372,6 +376,8 @@ public final class OverlayServer: @unchecked Sendable {
             beginEventStream(for: client)
         case "/cohost-events":
             beginCoHostEventStream(for: client)
+        case "/editor/state":
+            sendEditorState(to: client)
         case "/editor/update":
             handleEditorUpdate(target: target, for: client)
         case "/healthz":
@@ -541,6 +547,19 @@ public final class OverlayServer: @unchecked Sendable {
         }
     }
 
+    private func sendEditorState(to client: Client) {
+        let state = OverlayEditorState(
+            overlayStyle: latestEvent.overlayStyle,
+            coHostStyle: latestCoHostStyle
+        )
+        sendResponse(
+            status: "200 OK",
+            contentType: "application/json; charset=utf-8",
+            body: OverlayEventEncoding.jsonData(state),
+            to: client
+        )
+    }
+
     private func sendBadRequest(to client: Client) {
         sendResponse(
             status: "400 Bad Request",
@@ -677,4 +696,9 @@ enum OverlayEventEncoding {
     static func jsonData<Value: Encodable>(_ value: Value) -> Data {
         (try? JSONEncoder().encode(value)) ?? Data("{}".utf8)
     }
+}
+
+private struct OverlayEditorState: Encodable {
+    let overlayStyle: OverlayStyle
+    let coHostStyle: CoHostStyle
 }

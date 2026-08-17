@@ -440,6 +440,14 @@ struct ContentView: View {
                 Toggle("Enable Co-host", isOn: coHostEnabledBinding)
                     .toggleStyle(.switch)
 
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle("Screen Vision", isOn: coHostVisionBinding)
+                        .toggleStyle(.switch)
+                    Text("Attaches a screenshot of the main display to every analysis. macOS asks for Screen Recording permission the first time.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+
                 Divider()
 
                 VStack(alignment: .leading, spacing: 7) {
@@ -760,7 +768,8 @@ struct ContentView: View {
                 apiKey: model.coHostConfig.apiKey,
                 model: model.coHostConfig.model,
                 intervalSeconds: model.coHostConfig.intervalSeconds,
-                enabled: $0
+                enabled: $0,
+                visionEnabled: model.coHostConfig.visionEnabled
             )}
         )
     }
@@ -773,7 +782,22 @@ struct ContentView: View {
                 apiKey: model.coHostConfig.apiKey,
                 model: model.coHostConfig.model,
                 intervalSeconds: $0,
-                enabled: model.coHostConfig.enabled
+                enabled: model.coHostConfig.enabled,
+                visionEnabled: model.coHostConfig.visionEnabled
+            )}
+        )
+    }
+
+    private var coHostVisionBinding: Binding<Bool> {
+        Binding(
+            get: { model.coHostConfig.visionEnabled },
+            set: { model.coHostConfig = CoHostConfig(
+                baseURL: model.coHostConfig.baseURL,
+                apiKey: model.coHostConfig.apiKey,
+                model: model.coHostConfig.model,
+                intervalSeconds: model.coHostConfig.intervalSeconds,
+                enabled: model.coHostConfig.enabled,
+                visionEnabled: $0
             )}
         )
     }

@@ -6,6 +6,7 @@ public actor CoHostAgent {
 
     private var config: CoHostConfig
     private let pi: PiAgentProcess
+    private let screenCapturer: ScreenCapturer
     private var timerTask: Task<Void, Never>?
     private var lastAnalyzedLength = 0
     private var analysisInFlight = false
@@ -22,9 +23,17 @@ public actor CoHostAgent {
 
     private static let promptPrefix = """
     You are a sharp, curious co-host for a live stream. Analyze the transcript below.
+    When a screenshot of the streamer's screen is attached, it shows what the audience
+    is looking at right now. Use it for concrete detail the transcript lacks — the app,
+    code, game, or page on screen — and lean on it when the speech is vague. Never
+    narrate the screen mechanically or comment on window chrome, and say nothing about
+    the screenshot itself.
     Respond with ONLY one valid JSON object, no markdown and no explanation:
-    {"topic":"one short sentence","summary":"two concise sentences","question":"one engaging question or comment to say aloud as co-host"}
-    Be natural, concise, audience-aware, and do not invent facts.
+    {"topic":"a short title, max 8 words","summary":"two concise sentences","question":"one engaging question or comment to say aloud as co-host"}
+    Make the topic a single focused subject only: never combine multiple topics,
+    ideas, stories, or questions into one title. Keep it punchy and substantially
+    shorter than a sentence when possible. Be natural, concise, audience-aware,
+    and do not invent facts.
     You may use web_search_exa when the transcript contains a current, unfamiliar,
     or fact-sensitive topic and a search would materially improve accuracy. Search
     at most once for an analysis, never search just to pad the response, and do not
@@ -32,9 +41,10 @@ public actor CoHostAgent {
 
     """
 
-    public init(config: CoHostConfig) {
+    public init(config: CoHostConfig, screenCapturer: ScreenCapturer = ScreenCapturer()) {
         self.config = config
         self.pi = PiAgentProcess(model: config.model, systemPrompt: Self.promptPrefix)
+        self.screenCapturer = screenCapturer
     }
 
     public func start(onSnapshot: @escaping @Sendable (CoHostSnapshot) -> Void) {
@@ -117,9 +127,20 @@ public actor CoHostAgent {
         log("analysis starting chars=\(fullText.count)")
         let startOffset = max(0, lastAnalyzedLength - 400)
         let start = fullText.index(fullText.startIndex, offsetBy: min(startOffset, fullText.count))
-        let prompt = "Transcript:\n" + fullText[start...]
+        let screenshot = config.visionEnabled ? await captureScreenshot() : nil
+        let prompt = Self.buildPrompt(
+            transcript: String(fullText[start...]),
+            previous: latestSnapshot,
+            hasScreenshot: screenshot != nil
+        )
+        if screenshot != nil {
+            // Each turn carries a fresh screenshot, so previous turns are dead
+            // weight in the context window. Continuity comes from the prompt's
+            // previous-snapshot lines instead of pi's message history.
+            await pi.resetConversation()
+        }
         do {
-            let raw = try await pi.complete(prompt)
+            let raw = try await pi.complete(prompt, images: screenshot.map { [$0] } ?? [])
             let snapshot = try parseSnapshot(raw)
             log("analysis succeeded")
             lastAnalyzedLength = fullText.count
@@ -129,6 +150,39 @@ public actor CoHostAgent {
             log("analysis failed: \(error.localizedDescription)")
             // Keep the cursor unchanged so the next interval retries.
         }
+    }
+
+    /// A capture failure — most often a missing Screen Recording permission —
+    /// must not cost the stream an analysis, so vision degrades to transcript-only.
+    private func captureScreenshot() async -> PiAgentProcess.ImageAttachment? {
+        do {
+            let image = try await screenCapturer.captureMainDisplay()
+            log("screenshot captured \(image.pixelWidth)x\(image.pixelHeight) bytes=\(image.base64Data.count)")
+            return image
+        } catch {
+            log("screenshot failed: \(error.localizedDescription)")
+            return nil
+        }
+    }
+
+    static func buildPrompt(
+        transcript: String,
+        previous: CoHostSnapshot?,
+        hasScreenshot: Bool
+    ) -> String {
+        var prompt = ""
+        if let previous {
+            prompt += """
+            Your previous topic: \(previous.topic)
+            Your previous question: \(previous.question)
+            Move the conversation forward instead of repeating either.
+
+            """
+        }
+        if hasScreenshot {
+            prompt += "A screenshot of the streamer's screen is attached.\n\n"
+        }
+        return prompt + "Transcript:\n" + transcript
     }
 
     private func parseSnapshot(_ raw: String) throws -> CoHostSnapshot {

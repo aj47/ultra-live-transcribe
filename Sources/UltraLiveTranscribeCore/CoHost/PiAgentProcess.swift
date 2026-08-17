@@ -2,6 +2,25 @@ import Foundation
 
 /// Persistent headless pi RPC client. Pi owns provider/model configuration.
 public actor PiAgentProcess {
+    /// An image sent alongside a prompt, in pi's RPC `ImageContent` shape.
+    public struct ImageAttachment: Sendable, Equatable {
+        public let base64Data: String
+        public let mimeType: String
+        public let pixelWidth: Int
+        public let pixelHeight: Int
+
+        public init(base64Data: String, mimeType: String, pixelWidth: Int, pixelHeight: Int) {
+            self.base64Data = base64Data
+            self.mimeType = mimeType
+            self.pixelWidth = pixelWidth
+            self.pixelHeight = pixelHeight
+        }
+
+        var rpcPayload: [String: String] {
+            ["type": "image", "data": base64Data, "mimeType": mimeType]
+        }
+    }
+
     public enum AgentError: Error, LocalizedError, Sendable {
         case executableNotFound
         case notRunning
@@ -40,6 +59,8 @@ public actor PiAgentProcess {
     private var pending: CheckedContinuation<String, Error>?
     private var pendingRequestID: UUID?
     private var requestTimeoutTask: Task<Void, Never>?
+    private var pendingReset: CheckedContinuation<Void, Never>?
+    private var resetTimeoutTask: Task<Void, Never>?
     private var responseText = ""
     private var outputBuffer = ""
 
@@ -63,6 +84,7 @@ public actor PiAgentProcess {
         pendingRequestID = nil
         requestTimeoutTask?.cancel()
         requestTimeoutTask = nil
+        completeReset()
         outputTask?.cancel()
         outputTask = nil
         input?.closeFile()
@@ -83,13 +105,51 @@ public actor PiAgentProcess {
         stop()
     }
 
-    public func complete(_ prompt: String, timeout: Duration = .seconds(45)) async throws -> String {
+    /// Clears the in-process conversation while keeping pi (and its system
+    /// prompt) alive. The co-host uses this to drop stale screenshots instead of
+    /// letting one image per interval accumulate in the context window.
+    ///
+    /// Waits for pi's acknowledgement: a prompt written immediately after
+    /// `new_session` is discarded while pi swaps sessions, which would strand
+    /// the request until it times out.
+    public func resetConversation(timeout: Duration = .seconds(5)) async {
+        guard process?.isRunning == true, pending == nil, pendingReset == nil, let input else { return }
+        guard let request = try? JSONSerialization.data(
+            withJSONObject: ["type": "new_session"]
+        ) else { return }
+        await withCheckedContinuation { continuation in
+            pendingReset = continuation
+            input.write(request)
+            input.write(Data([0x0A]))
+            resetTimeoutTask = Task { [weak self] in
+                do { try await Task.sleep(for: timeout) } catch { return }
+                guard !Task.isCancelled else { return }
+                await self?.completeReset()
+            }
+        }
+    }
+
+    private func completeReset() {
+        guard let pendingReset else { return }
+        self.pendingReset = nil
+        resetTimeoutTask?.cancel()
+        resetTimeoutTask = nil
+        pendingReset.resume()
+    }
+
+    public func complete(
+        _ prompt: String,
+        images: [ImageAttachment] = [],
+        timeout: Duration = .seconds(45)
+    ) async throws -> String {
         if pending != nil { throw AgentError.busy }
         try ensureRunning()
         guard let input else { throw AgentError.notRunning }
-        let request = try JSONSerialization.data(withJSONObject: [
-            "type": "prompt", "message": prompt
-        ])
+        var payload: [String: Any] = ["type": "prompt", "message": prompt]
+        if !images.isEmpty {
+            payload["images"] = images.map(\.rpcPayload)
+        }
+        let request = try JSONSerialization.data(withJSONObject: payload)
         let requestID = UUID()
         responseText = ""
 
@@ -245,6 +305,8 @@ public actor PiAgentProcess {
         } else if type == "tool_execution_start",
                   let toolName = object["toolName"] as? String {
             log("tool started \(toolName)")
+        } else if type == "response", object["command"] as? String == "new_session" {
+            completeReset()
         }
     }
 
@@ -276,6 +338,7 @@ public actor PiAgentProcess {
         pendingRequestID = nil
         requestTimeoutTask?.cancel()
         requestTimeoutTask = nil
+        completeReset()
         process = nil
         input = nil
         inputPipe = nil

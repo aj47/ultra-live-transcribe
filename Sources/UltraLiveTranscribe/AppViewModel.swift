@@ -388,7 +388,7 @@ final class AppViewModel: ObservableObject {
         }
 
         do {
-            try await overlayServer.start(initial: latestEvent)
+            try await overlayServer.start(initial: latestEvent, coHostStyle: coHostStyle)
             overlayOnline = true
         } catch {
             presentError(
