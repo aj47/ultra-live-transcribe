@@ -310,13 +310,14 @@ enum OverlayPage {
           display: none;
           box-sizing: border-box;
           width: max-content;
-          max-width: min(340px, 30vw);
-          padding: 9px 13px 10px;
+          max-width: min(30vw, 46vh);
+          padding: 0.5em 0.72em 0.56em;
           border: 1px solid rgba(255,255,255,0.15);
-          border-radius: 13px;
+          border-radius: 0.62em;
           background: rgba(9,11,14,0.90);
           color: #fff;
-          font-size: 15px;
+          /* Scales with the canvas so it stays readable at 720p and 4K. */
+          font-size: clamp(15px, 2vh, 30px);
           font-weight: 550;
           line-height: 1.34;
           letter-spacing: -0.005em;
