@@ -132,10 +132,14 @@ the amber **CHAT** and **ME** boxes over your chat widget and facecam, and drag
 their corner grips to resize. Dragging the avatar itself parks it there and
 switches **Spot** to the fixed placement.
 
-Without a sprite sheet the overlay draws a built-in vector stand-in. To use your
-own art, choose **Choose Sprite Sheet…** and pick a PNG, WebP, JPEG, or GIF of
-equal-sized cells numbered left to right, top to bottom. The default mapping
-follows the usual character-sheet layout:
+Without a sprite sheet the overlay draws a built-in jointed character. It is a
+small skeleton — hips, torso, head, two arms and two legs, each a nested SVG
+group — posed by code every tick, so the walk cycle, gestures, blinks and mouth
+shapes are generated rather than drawn, at any resolution and in any direction.
+
+To use your own art instead, choose **Choose Sprite Sheet…** and pick a PNG,
+WebP, JPEG, or GIF of equal-sized cells numbered left to right, top to bottom.
+The default mapping follows the usual character-sheet layout:
 
 | Row | Contents |
 | --- | --- |
@@ -144,23 +148,30 @@ follows the usual character-sheet layout:
 | 3 | Walk cycle (played in order) |
 | 4+ | Unused unless a sidecar file maps them |
 
-Set **Columns** and **Rows** to match your sheet. For a sheet laid out
-differently, drop a JSON file with the same name beside the image — for
-`cohost.png`, a `cohost.json` of:
+Set **Columns** and **Rows** to match your sheet, and **Artwork** to the
+direction the character is drawn facing — the overlay mirrors a frame only when
+the avatar travels the other way, so a left-facing sheet marked as right-facing
+walks backwards the whole time.
+
+For a sheet laid out differently, drop a JSON file with the same name beside the
+image — for `cohost.png`, a `cohost.json` of:
 
 ```json
-{"columns": 6, "rows": 5, "poses": {"idle": [6], "walk": [12, 13, 14, 15, 16, 17], "point": [10]}}
+{"columns": 6, "rows": 5, "facing": "left", "poses": {"idle": [6], "walk": [12, 13, 14, 15, 16, 17], "point": [10]}}
 ```
 
 Recognised poses are `idle`, `walk`, `talk`, `wave`, `point`, `cheer`,
 `approve`, `shock`, `side`, and `back`; unknown names and out-of-range cells are
-ignored. The image is served from `127.0.0.1` only, is capped at 8 MB, must
-still have an image extension when requested, and its path stays in the app —
-the page is told the grid and poses, never the file location.
+ignored. Repeat a cell to hold it longer — `"talk": [24, 24, 24, 26, 26, 26]`
+flaps a mouth at about 2 Hz. The image is served from `127.0.0.1` only, is
+capped at 8 MB, must still have an image extension when requested, and its path
+stays in the app — the page is told the grid and poses, never the file location.
 
-Motion is driven by one throttled `requestAnimationFrame` loop at 12 ticks per
-second, not by CSS animation, so an OBS Browser Source at 15 FPS renders it
-without extra redraw pressure. The loop stops the moment the avatar is hidden.
+Motion is driven by one throttled `requestAnimationFrame` loop, not by CSS
+animation, so an OBS Browser Source renders it without extra redraw pressure.
+The loop runs at 20 ticks per second for the jointed character; hand-drawn cells
+advance on their own 12-per-second clock so a walk cycle keeps its timing
+whatever the tick rate. The loop stops the moment the avatar is hidden.
 
 ## Caption OBS audio with BlackHole
 

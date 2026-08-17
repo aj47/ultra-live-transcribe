@@ -482,36 +482,82 @@ enum OverlayPage {
           </div>
           <div id="avatar-figure">
             <div id="avatar-sprite"></div>
-            <svg id="avatar-vector" viewBox="0 0 100 125" preserveAspectRatio="xMidYMax meet">
-              <ellipse cx="50" cy="121" rx="25" ry="4" fill="rgba(0,0,0,0.30)"></ellipse>
-              <g id="av-leg-left" transform="rotate(0 43 94)">
-                <rect x="38" y="90" width="11" height="30" rx="5.5" fill="#1e88ea"></rect>
-              </g>
-              <g id="av-leg-right" transform="rotate(0 57 94)">
-                <rect x="51" y="90" width="11" height="30" rx="5.5" fill="#1e88ea"></rect>
-              </g>
-              <g id="av-arm-left" transform="rotate(0 30 68)">
-                <rect x="25" y="64" width="10" height="25" rx="5" fill="#1e88ea"></rect>
-                <circle cx="30" cy="90" r="5.4" fill="#f0c396"></circle>
-              </g>
-              <g id="av-body">
-                <rect x="31" y="60" width="38" height="38" rx="13" fill="#2a97ff"></rect>
-                <rect x="43" y="60" width="14" height="31" rx="5" fill="#f2f5f9"></rect>
-              </g>
-              <g id="av-head" transform="rotate(0 50 50)">
-                <circle cx="50" cy="43" r="29" fill="#2a97ff"></circle>
-                <ellipse cx="50" cy="47" rx="20.5" ry="21" fill="#f0c396"></ellipse>
-                <ellipse cx="50" cy="31" rx="19" ry="9.5" fill="#15171b"></ellipse>
-                <path
-                  d="M30 46 Q32 71 50 71 Q68 71 70 46 Q61 61 50 61 Q39 61 30 46 Z"
-                  fill="#15171b"></path>
-                <ellipse cx="42" cy="44" rx="2.7" ry="3.5" fill="#15171b"></ellipse>
-                <ellipse cx="58" cy="44" rx="2.7" ry="3.5" fill="#15171b"></ellipse>
-                <ellipse id="av-mouth" cx="50" cy="56" rx="4.4" ry="1.8" fill="#7c3f27"></ellipse>
-              </g>
-              <g id="av-arm-right" transform="rotate(0 70 68)">
-                <rect x="65" y="64" width="10" height="25" rx="5" fill="#2a97ff"></rect>
-                <circle cx="70" cy="90" r="5.4" fill="#f0c396"></circle>
+            <!--
+              Jointed stand-in used until a sprite sheet is chosen. Every group
+              is a joint: the transform is rewritten each tick, and nesting does
+              the forward kinematics. Local origin of a joint is its pivot, so a
+              limb is drawn hanging down its own +y axis. The figure faces right
+              before mirroring.
+            -->
+            <svg id="avatar-vector" viewBox="0 0 100 132" preserveAspectRatio="xMidYMax meet">
+              <ellipse id="av-shadow" cx="50" cy="129.5" rx="26" ry="3.6"
+                       fill="rgba(0,0,0,0.32)"></ellipse>
+              <g id="av-root">
+                <g id="av-hips">
+                  <g id="av-leg-far">
+                    <rect x="-6.5" y="-3" width="13" height="16" rx="6.5" fill="#1f83e6"></rect>
+                    <g id="av-shin-far">
+                      <rect x="-6" y="-2" width="12" height="11" rx="6" fill="#1f83e6"></rect>
+                      <g id="av-foot-far">
+                        <rect x="-6" y="-1" width="16" height="9" rx="4.5" fill="#1a76cf"></rect>
+                      </g>
+                    </g>
+                  </g>
+                  <g id="av-leg-near">
+                    <rect x="-6.5" y="-3" width="13" height="16" rx="6.5" fill="#2a97ff"></rect>
+                    <g id="av-shin-near">
+                      <rect x="-6" y="-2" width="12" height="11" rx="6" fill="#2a97ff"></rect>
+                      <g id="av-foot-near">
+                        <rect x="-6" y="-1" width="16" height="9" rx="4.5" fill="#2287ec"></rect>
+                      </g>
+                    </g>
+                  </g>
+                  <g id="av-torso">
+                    <g id="av-arm-far">
+                      <rect x="-4.6" y="-4" width="9.2" height="18" rx="4.6" fill="#1f83e6"></rect>
+                      <g id="av-fore-far">
+                        <rect x="-4.3" y="-2" width="8.6" height="15" rx="4.3" fill="#1f83e6"></rect>
+                        <circle cx="0" cy="12" r="5.4" fill="#e2b184"></circle>
+                      </g>
+                    </g>
+                    <g id="av-body">
+                      <rect x="-7" y="-30" width="14" height="24" rx="5" fill="#f2f5f9"></rect>
+                      <path d="M-19 -18 L-19 -3 Q-19 2 -13 2 L-5.5 2 L-5.5 -31 L-13 -31
+                               Q-19 -30 -19 -18 Z" fill="#2a97ff"></path>
+                      <path d="M19 -18 L19 -3 Q19 2 13 2 L5.5 2 L5.5 -31 L13 -31
+                               Q19 -30 19 -18 Z" fill="#2a97ff"></path>
+                      <path d="M-19 -20 Q-19 -32 -7 -32 L7 -32 Q19 -32 19 -20
+                               Q0 -15 -19 -20 Z" fill="#2a97ff"></path>
+                    </g>
+                    <g id="av-head">
+                      <circle cx="0" cy="-31.5" r="31.5" fill="#2a97ff"></circle>
+                      <ellipse cx="0" cy="-29.5" rx="23.5" ry="24.5" fill="#f0c396"></ellipse>
+                      <ellipse cx="0" cy="-45.5" rx="20.5" ry="7.5" fill="#15171b"></ellipse>
+                      <path d="M-19.5 -24 Q-20.5 -5.5 0 -5.5 Q20.5 -5.5 19.5 -24
+                               Q18 -13 10.5 -10.5 Q6 -9 0 -9 Q-6 -9 -10.5 -10.5
+                               Q-18 -13 -19.5 -24 Z" fill="#15171b"></path>
+                      <ellipse cx="0" cy="-12.5" rx="7" ry="2.4" fill="#15171b"></ellipse>
+                      <ellipse cx="0" cy="-21" rx="3.4" ry="3" fill="#e2b184"></ellipse>
+                      <g id="av-brow-far"><rect x="-3.8" y="-1.4" width="7.6" height="2.8"
+                                                rx="1.4" fill="#15171b"></rect></g>
+                      <g id="av-brow-near"><rect x="-3.8" y="-1.4" width="7.6" height="2.8"
+                                                 rx="1.4" fill="#15171b"></rect></g>
+                      <g id="av-eye-far"><ellipse rx="3.1" ry="4" fill="#15171b"></ellipse></g>
+                      <g id="av-eye-near"><ellipse rx="3.1" ry="4" fill="#15171b"></ellipse></g>
+                      <g id="av-mouth"><ellipse id="av-mouth-shape" rx="4.8" ry="1.5"
+                                                fill="#7c3f27"></ellipse></g>
+                    </g>
+                    <g id="av-arm-near">
+                      <rect x="-4.6" y="-4" width="9.2" height="18" rx="4.6" fill="#2a97ff"></rect>
+                      <g id="av-fore-near">
+                        <rect x="-4.3" y="-2" width="8.6" height="15" rx="4.3" fill="#2a97ff"></rect>
+                        <circle cx="0" cy="12" r="5.6" fill="#f0c396"></circle>
+                        <rect id="av-finger" x="-1.6" y="14" width="3.2" height="8" rx="1.6"
+                              fill="#f0c396" opacity="0"></rect>
+                      </g>
+                    </g>
+                  </g>
+                </g>
               </g>
             </svg>
           </div>
@@ -540,13 +586,29 @@ enum OverlayPage {
             chat: document.getElementById("avatar-zone-chat"),
             host: document.getElementById("avatar-zone-host"),
           };
-          const avatarLimbs = {
-            armLeft: document.getElementById("av-arm-left"),
-            armRight: document.getElementById("av-arm-right"),
-            legLeft: document.getElementById("av-leg-left"),
-            legRight: document.getElementById("av-leg-right"),
+          const avatarRig = {
+            root: document.getElementById("av-root"),
+            hips: document.getElementById("av-hips"),
+            torso: document.getElementById("av-torso"),
             head: document.getElementById("av-head"),
+            legFar: document.getElementById("av-leg-far"),
+            shinFar: document.getElementById("av-shin-far"),
+            footFar: document.getElementById("av-foot-far"),
+            legNear: document.getElementById("av-leg-near"),
+            shinNear: document.getElementById("av-shin-near"),
+            footNear: document.getElementById("av-foot-near"),
+            armFar: document.getElementById("av-arm-far"),
+            foreFar: document.getElementById("av-fore-far"),
+            armNear: document.getElementById("av-arm-near"),
+            foreNear: document.getElementById("av-fore-near"),
+            eyeFar: document.getElementById("av-eye-far"),
+            eyeNear: document.getElementById("av-eye-near"),
+            browFar: document.getElementById("av-brow-far"),
+            browNear: document.getElementById("av-brow-near"),
             mouth: document.getElementById("av-mouth"),
+            mouthShape: document.getElementById("av-mouth-shape"),
+            finger: document.getElementById("av-finger"),
+            shadow: document.getElementById("av-shadow"),
           };
           const editorMode = new URLSearchParams(window.location.search).get("edit") === "1";
           const editorFont = document.getElementById("editor-font");
@@ -581,7 +643,7 @@ enum OverlayPage {
             homeX: 0.86,
             homeY: 0.74,
             scale: 1,
-            frameRate: 12,
+            frameRate: 20,
             speechBubbles: true,
             deliversToPanel: true,
             gestures: true,
@@ -601,8 +663,9 @@ enum OverlayPage {
             phase: "idle",
             phaseUntil: 0,
             pose: "idle",
-            poseFrame: 0,
-            lastPoseAt: 0,
+            poseStartedAt: 0,
+            rigPoseName: "idle",
+            rigPoseAt: 0,
             lastTickAt: 0,
             lastDrawAt: 0,
             lastPlacementAt: 0,
@@ -868,6 +931,10 @@ enum OverlayPage {
           // The avatar is a small state machine driven by one throttled
           // requestAnimationFrame loop. It only runs while the avatar is
           // enabled, so an overlay without an avatar stays completely static.
+
+          // Hand-drawn cells look right at about 12 a second regardless of
+          // how fast the page itself is ticked.
+          const SPRITE_CELLS_PER_SECOND = 12;
 
           const avatarActive = () => avatarStyle.enabled === true || editorMode;
 
@@ -1216,14 +1283,19 @@ enum OverlayPage {
             return moving;
           };
 
-          const applySpriteFrame = () => {
+          const applySpriteFrame = (now) => {
             const sheet = avatarStyle.sheet;
             if (!sheet || !sheetReady) return;
             const columns = Math.max(1, Math.round(sheet.columns));
             const rows = Math.max(1, Math.round(sheet.rows));
             const poses = sheet.poses || {};
             const frames = poses[avatar.pose] || poses.idle || [0];
-            const index = frames[avatar.poseFrame % frames.length];
+            // Cells advance on their own clock: hand-drawn frames want about
+            // 12 a second whatever rate the page is being ticked at.
+            const step = Math.floor(
+              Math.max(0, now - avatar.poseStartedAt) / (1000 / SPRITE_CELLS_PER_SECOND)
+            );
+            const index = frames[step % frames.length];
             const column = index % columns;
             const row = Math.floor(index / columns);
             avatarSprite.style.backgroundSize = (columns * 100) + "% " + (rows * 100) + "%";
@@ -1232,60 +1304,246 @@ enum OverlayPage {
               + (rows > 1 ? (row / (rows - 1)) * 100 : 0) + "%";
           };
 
-          const setLimb = (limb, degrees, cx, cy) => {
-            if (limb) limb.setAttribute("transform", "rotate(" + degrees.toFixed(1) + " " + cx + " " + cy + ")");
+          // ── Vector rig ─────────────────────────────────────────────
+          //
+          // Joint angles are produced per pose, blended toward over a few
+          // ticks so pose changes ease rather than snap, then written to the
+          // SVG. Angles are degrees, clockwise positive, with a limb hanging
+          // down its own +y axis; the figure faces right before mirroring.
+
+          const restPose = () => ({
+            bodyY: 0, hip: 0, torso: 0, head: 0, headX: 0,
+            thighFar: -3, shinFar: 2, footFar: 1,
+            thighNear: 3, shinNear: 2, footNear: -1,
+            armFarUpper: 5, armFarFore: 7,
+            armNearUpper: -5, armNearFore: -8,
+            mouth: 0.06, brow: 0, eyeX: 0, finger: 0, shadow: 1,
+          });
+
+          const rigPose = restPose();
+          const rigBlink = { until: 0, next: 1200 };
+
+          const poseFor = (name, t) => {
+            const p = restPose();
+            const breath = Math.sin(t * 1.9);
+            switch (name) {
+              case "walk": {
+                // Contacts at the sine peaks, passing positions at the zeroes,
+                // so the double hip bounce rides on |cos|.
+                const phase = t * 7.4;
+                const swing = Math.sin(phase);
+                const lift = Math.max(0, Math.sin(phase + 0.9));
+                const liftFar = Math.max(0, Math.sin(phase + 0.9 + Math.PI));
+                p.bodyY = -1.6 * Math.abs(Math.cos(phase)) + 0.4;
+                p.torso = -5;
+                p.hip = swing * 2.5;
+                p.head = 3 - swing * 1.5;
+                p.thighNear = -swing * 27;
+                p.thighFar = swing * 27;
+                p.shinNear = lift * 44 + 4;
+                p.shinFar = liftFar * 44 + 4;
+                p.footNear = -(p.thighNear + p.shinNear) * 0.55 + 4;
+                p.footFar = -(p.thighFar + p.shinFar) * 0.55 + 4;
+                p.armNearUpper = swing * 24;
+                p.armFarUpper = -swing * 24;
+                p.armNearFore = -12 - Math.max(0, swing) * 16;
+                p.armFarFore = -12 - Math.max(0, -swing) * 16;
+                p.mouth = 0.05;
+                p.shadow = 0.88;
+                break;
+              }
+              case "talk": {
+                // Mouth runs on two detuned sines so it never sounds metronomic.
+                const flap = 0.5 + 0.5 * Math.sin(t * 11.3) * Math.sin(t * 2.7 + 1);
+                const beat = Math.sin(t * 1.6);
+                p.bodyY = breath * 0.35;
+                p.torso = -1.5;
+                p.head = beat * 3;
+                p.headX = beat * 0.8;
+                p.armNearUpper = -34 + beat * 12;
+                p.armNearFore = -46 - Math.max(0, beat) * 18;
+                p.armFarUpper = -6 + breath * 2;
+                p.armFarFore = -10;
+                p.mouth = Math.max(0.08, flap);
+                p.brow = 0.5 + beat * 0.4;
+                break;
+              }
+              case "point": {
+                const settle = Math.min(1, t * 4);
+                const hold = Math.sin(t * 5) * (1 - Math.min(1, t / 1.6)) * 4;
+                p.armNearUpper = -92 * settle + hold;
+                p.armNearFore = -4;
+                p.armFarUpper = 8;
+                p.torso = -3 * settle;
+                p.head = 5 * settle;
+                p.headX = 1.2 * settle;
+                p.eyeX = 1.4 * settle;
+                p.finger = settle;
+                p.brow = 0.8;
+                p.mouth = 0.22;
+                break;
+              }
+              case "approve": {
+                // Two taps on the panel, then the arm settles.
+                const tap = Math.sin(t * 9);
+                p.armNearUpper = -58 + tap * 14;
+                p.armNearFore = -30 - Math.max(0, tap) * 14;
+                p.armFarUpper = 6;
+                p.head = 4 + tap * 2.5;
+                p.torso = -2;
+                p.mouth = 0.35;
+                p.brow = 0.6;
+                break;
+              }
+              case "wave": {
+                p.armNearUpper = -132;
+                p.armNearFore = -18 + Math.sin(t * 9.5) * 26;
+                p.armFarUpper = 6;
+                p.head = -3;
+                p.mouth = 0.4;
+                p.brow = 0.8;
+                break;
+              }
+              case "cheer": {
+                const hop = Math.max(0, Math.sin(t * 6));
+                p.armNearUpper = -152 + Math.sin(t * 7) * 8;
+                p.armFarUpper = 152 - Math.sin(t * 7) * 8;
+                p.armNearFore = -14;
+                p.armFarFore = 14;
+                p.bodyY = -hop * 4;
+                p.thighNear = -hop * 10;
+                p.thighFar = hop * 10;
+                p.shinNear = hop * 18;
+                p.shinFar = hop * 18;
+                p.mouth = 0.75;
+                p.brow = 1;
+                p.shadow = 1 - hop * 0.25;
+                break;
+              }
+              case "shock": {
+                const shake = Math.sin(t * 16) * (1 - Math.min(1, t / 2));
+                p.armNearUpper = -118;
+                p.armNearFore = -78;
+                p.armFarUpper = 118;
+                p.armFarFore = 78;
+                p.head = -4 + shake;
+                p.torso = 3;
+                p.bodyY = 0.6;
+                p.mouth = 0.85;
+                p.brow = 1;
+                break;
+              }
+              default: {
+                // Idle: breathing, a slow weight shift, and a little drift.
+                const shift = Math.sin(t * 0.55);
+                p.bodyY = breath * 0.45;
+                p.hip = shift * 1.6;
+                p.torso = -shift * 1.2;
+                p.head = shift * 2.2 + breath * 0.5;
+                p.headX = shift * 0.7;
+                p.armNearUpper = -5 + shift * 3;
+                p.armFarUpper = 5 - shift * 3;
+                p.eyeX = shift * 0.5;
+                p.mouth = 0.08;
+              }
+            }
+            return p;
+          };
+
+          const place = (element, x, y, degrees, extra) => {
+            if (!element) return;
+            element.setAttribute(
+              "transform",
+              "translate(" + x.toFixed(2) + " " + y.toFixed(2) + ") rotate("
+                + degrees.toFixed(2) + ")" + (extra || "")
+            );
+          };
+
+          /// Writes the blended pose onto the rig.
+          const applyRig = (p, blink) => {
+            const rig = avatarRig;
+            place(rig.root, 0, 0, 0);
+            place(rig.hips, 50, 103 + p.bodyY, p.hip);
+            place(rig.legFar, -10.5, 0, p.thighFar);
+            place(rig.shinFar, 0, 10, p.shinFar);
+            place(rig.footFar, 0, 8, p.footFar);
+            place(rig.legNear, 10.5, 0, p.thighNear);
+            place(rig.shinNear, 0, 10, p.shinNear);
+            place(rig.footNear, 0, 8, p.footNear);
+            place(rig.torso, 0, -2, p.torso);
+            place(rig.armFar, -17, -26, p.armFarUpper);
+            place(rig.foreFar, 0, 13, p.armFarFore);
+            place(rig.armNear, 17, -26, p.armNearUpper);
+            place(rig.foreNear, 0, 13, p.armNearFore);
+            place(rig.head, 0, -30, p.head, " translate(" + p.headX.toFixed(2) + " 0)");
+
+            const lidFar = "translate(" + (-9.5 + p.eyeX).toFixed(2) + " -30) scale(1 "
+              + blink.toFixed(2) + ")";
+            const lidNear = "translate(" + (9.5 + p.eyeX).toFixed(2) + " -30) scale(1 "
+              + blink.toFixed(2) + ")";
+            if (rig.eyeFar) rig.eyeFar.setAttribute("transform", lidFar);
+            if (rig.eyeNear) rig.eyeNear.setAttribute("transform", lidNear);
+            place(rig.browFar, -9.5 + p.eyeX, -36.5 - p.brow * 1.8, -5);
+            place(rig.browNear, 9.5 + p.eyeX, -36.5 - p.brow * 1.8, 5);
+            if (rig.mouth) {
+              const open = 1.3 + p.mouth * 5;
+              place(rig.mouth, p.eyeX * 0.5, -9 + p.mouth * 1.4, 0);
+              rig.mouthShape.setAttribute("ry", open.toFixed(2));
+              rig.mouthShape.setAttribute("rx", (4.8 - p.mouth * 0.9).toFixed(2));
+            }
+            if (rig.finger) rig.finger.setAttribute("opacity", p.finger.toFixed(2));
+            if (rig.shadow) {
+              rig.shadow.setAttribute("rx", (26 * p.shadow).toFixed(2));
+              rig.shadow.setAttribute("opacity", (0.32 * p.shadow).toFixed(2));
+            }
           };
 
           /// Poses the built-in vector stand-in used until a sprite sheet is set.
           const poseVector = (now, moving) => {
-            const sway = Math.sin(now / 900) * 3;
-            if (moving) {
-              const swing = Math.sin(now / 135) * 26;
-              setLimb(avatarLimbs.legLeft, swing, 43, 94);
-              setLimb(avatarLimbs.legRight, -swing, 57, 94);
-              setLimb(avatarLimbs.armLeft, -swing * 0.7, 30, 68);
-              setLimb(avatarLimbs.armRight, swing * 0.7, 70, 68);
-              setLimb(avatarLimbs.head, Math.sin(now / 270) * 2, 50, 50);
-            } else {
-              setLimb(avatarLimbs.legLeft, 0, 43, 94);
-              setLimb(avatarLimbs.legRight, 0, 57, 94);
-              setLimb(avatarLimbs.head, sway * 0.6, 50, 50);
-              if (avatar.pose === "point") {
-                setLimb(avatarLimbs.armRight, -108, 70, 68);
-                setLimb(avatarLimbs.armLeft, sway, 30, 68);
-              } else if (avatar.pose === "approve") {
-                setLimb(avatarLimbs.armRight, -46 + Math.sin(now / 160) * 14, 70, 68);
-                setLimb(avatarLimbs.armLeft, sway, 30, 68);
-              } else if (avatar.pose === "talk") {
-                setLimb(avatarLimbs.armRight, -22 + Math.sin(now / 420) * 12, 70, 68);
-                setLimb(avatarLimbs.armLeft, -sway * 1.4, 30, 68);
-              } else {
-                setLimb(avatarLimbs.armRight, sway, 70, 68);
-                setLimb(avatarLimbs.armLeft, -sway, 30, 68);
-              }
+            const name = moving ? "walk" : avatar.pose;
+            if (name !== avatar.rigPoseName) {
+              avatar.rigPoseName = name;
+              avatar.rigPoseAt = now;
             }
-            if (avatarLimbs.mouth) {
-              const open = avatar.pose === "talk"
-                ? 1.8 + Math.abs(Math.sin(now / 170)) * 2.6
-                : 1.8;
-              avatarLimbs.mouth.setAttribute("ry", open.toFixed(2));
+            const target = poseFor(name, (now - avatar.rigPoseAt) / 1000);
+            // Ease into every pose; a walk cycle keeps driving so the lag just
+            // reads as weight.
+            const k = name === "walk" ? 0.55 : 0.22;
+            for (const key in rigPose) {
+              rigPose[key] += (target[key] - rigPose[key]) * k;
             }
+
+            if (now > rigBlink.next) {
+              rigBlink.until = now + 120;
+              rigBlink.next = now + 2400 + Math.random() * 3600;
+            }
+            const blink = now < rigBlink.until ? 0.08 : 1;
+            applyRig(rigPose, blink);
           };
 
           const renderAvatar = (now, moving) => {
             const size = avatarPixelSize();
             avatarEl.style.width = size.width.toFixed(1) + "px";
             avatarEl.style.height = size.height.toFixed(1) + "px";
-            const bob = moving
+            const usingSheet = Boolean(avatarStyle.sheet) && sheetReady;
+            // The rig carries its own bounce; sprite frames need one applied.
+            const bob = usingSheet && moving
               ? -Math.abs(Math.sin(now / 135)) * 3
-              : Math.sin(now / 900) * 1.6;
+              : 0;
             const left = avatar.x * window.innerWidth - size.width / 2;
             const top = avatar.y * window.innerHeight - size.height + bob;
             avatarEl.style.transform =
               "translate(" + left.toFixed(1) + "px, " + top.toFixed(1) + "px)";
-            avatarFigure.style.transform = avatar.facing < 0 ? "scaleX(-1)" : "scaleX(1)";
-            if (avatarStyle.sheet && sheetReady) {
-              applySpriteFrame();
+            // Mirror only when the artwork is not already facing the way the
+            // avatar is travelling, otherwise a left-facing sheet walks
+            // backwards the whole time.
+            const artFacesRight = usingSheet
+              ? avatarStyle.sheet.facing !== "left"
+              : true;
+            const flipped = (avatar.facing >= 0) !== artFacesRight;
+            avatarFigure.style.transform = flipped ? "scaleX(-1)" : "scaleX(1)";
+            if (usingSheet) {
+              applySpriteFrame(now);
             } else {
               poseVector(now, moving);
             }
@@ -1293,16 +1551,12 @@ enum OverlayPage {
 
           const avatarTick = (now) => {
             avatarLoopHandle = window.requestAnimationFrame(avatarTick);
-            const interval = 1000 / clampNumber(avatarStyle.frameRate, 4, 30, 12);
+            const interval = 1000 / clampNumber(avatarStyle.frameRate, 4, 30, 20);
             if (now - avatar.lastDrawAt < interval) return;
             avatar.lastDrawAt = now;
             const previousPose = avatar.pose;
             const moving = updateAvatar(now);
-            if (avatar.pose === previousPose) {
-              avatar.poseFrame += 1;
-            } else {
-              avatar.poseFrame = 0;
-            }
+            if (avatar.pose !== previousPose) avatar.poseStartedAt = now;
             renderAvatar(now, moving);
           };
 
@@ -1382,7 +1636,7 @@ enum OverlayPage {
               hostZone: { ...avatarStyle.hostZone, ...(style.hostZone || {}) },
             };
             avatarStyle.scale = clampNumber(avatarStyle.scale, 0.4, 2, 1);
-            avatarStyle.frameRate = clampNumber(avatarStyle.frameRate, 4, 30, 12);
+            avatarStyle.frameRate = clampNumber(avatarStyle.frameRate, 4, 30, 20);
             avatarStyle.homeX = clampNumber(avatarStyle.homeX, 0, 1, 0.86);
             avatarStyle.homeY = clampNumber(avatarStyle.homeY, 0, 1, 0.74);
             loadSheet(avatarStyle.sheet || null);

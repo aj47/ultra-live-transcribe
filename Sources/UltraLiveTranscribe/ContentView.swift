@@ -585,6 +585,14 @@ struct ContentView: View {
                     Stepper(value: avatarSheetRowsBinding, in: AvatarSheet.rowRange) {
                         settingLabel("Rows", value: "\(sheet.rows)")
                     }
+                    Picker("Artwork", selection: avatarSheetFacingBinding) {
+                        ForEach(AvatarSheetFacing.allCases) { facing in
+                            Text(facing.label).tag(facing)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .font(.caption)
+                    .help("Which way the character is drawn before the overlay mirrors it")
                     Text("Row 1 is the turnaround, row 2 the gestures, row 3 the walk cycle. Drop a matching \(sheetSidecarName) beside the image to remap poses.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
@@ -616,9 +624,10 @@ struct ContentView: View {
     private var avatarSheetColumnsBinding: Binding<Int> {
         Binding(
             get: { model.avatarStyle.sheet?.columns ?? 6 },
-            set: { model.updateAvatarSheetGrid(
+            set: { model.updateAvatarSheet(
                 columns: $0,
-                rows: model.avatarStyle.sheet?.rows ?? 5
+                rows: model.avatarStyle.sheet?.rows ?? 5,
+                facing: model.avatarStyle.sheet?.facing ?? .right
             )}
         )
     }
@@ -626,9 +635,21 @@ struct ContentView: View {
     private var avatarSheetRowsBinding: Binding<Int> {
         Binding(
             get: { model.avatarStyle.sheet?.rows ?? 5 },
-            set: { model.updateAvatarSheetGrid(
+            set: { model.updateAvatarSheet(
                 columns: model.avatarStyle.sheet?.columns ?? 6,
-                rows: $0
+                rows: $0,
+                facing: model.avatarStyle.sheet?.facing ?? .right
+            )}
+        )
+    }
+
+    private var avatarSheetFacingBinding: Binding<AvatarSheetFacing> {
+        Binding(
+            get: { model.avatarStyle.sheet?.facing ?? .right },
+            set: { model.updateAvatarSheet(
+                columns: model.avatarStyle.sheet?.columns ?? 6,
+                rows: model.avatarStyle.sheet?.rows ?? 5,
+                facing: $0
             )}
         )
     }

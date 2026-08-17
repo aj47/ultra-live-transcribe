@@ -158,6 +158,43 @@ final class AvatarTests: XCTestCase {
         XCTAssertFalse(frame.contains("/Users/"))
     }
 
+    func testSheetFacingSurvivesTheRoundTripAndDefaultsToRight() throws {
+        XCTAssertEqual(AvatarSheet().facing, .right)
+        XCTAssertEqual(AvatarSheet(facing: .left).facing, .left)
+
+        let style = AvatarStyle(sheet: AvatarSheet(columns: 6, rows: 5, facing: .left))
+        let decoded = try JSONDecoder().decode(
+            AvatarStyle.self,
+            from: JSONEncoder().encode(style)
+        )
+        XCTAssertEqual(decoded.sheet?.facing, .left)
+
+        let frame = try XCTUnwrap(
+            String(data: OverlayEventEncoding.avatarFrame(style), encoding: .utf8)
+        )
+        XCTAssertTrue(frame.contains("\"facing\":\"left\""))
+    }
+
+    func testSidecarCanDeclareLeftFacingArtwork() throws {
+        let directory = URL(fileURLWithPath: NSTemporaryDirectory())
+            .appendingPathComponent("avatar-tests-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+
+        let sheetURL = directory.appendingPathComponent("cohost.png")
+        try Self.onePixelPNG.write(to: sheetURL)
+        XCTAssertEqual(AvatarSheetLoader.describe(path: sheetURL.path).facing, .right)
+
+        try Data(#"{"columns":6,"rows":5,"facing":"left"}"#.utf8)
+            .write(to: directory.appendingPathComponent("cohost.json"))
+        XCTAssertEqual(AvatarSheetLoader.describe(path: sheetURL.path).facing, .left)
+        // An explicit choice in the app still wins over the sidecar.
+        XCTAssertEqual(
+            AvatarSheetLoader.describe(path: sheetURL.path, facing: .right).facing,
+            .right
+        )
+    }
+
     func testOverlayPageCarriesTheAvatarWithoutCSSAnimation() {
         let html = OverlayPage.html
 
@@ -175,6 +212,23 @@ final class AvatarTests: XCTestCase {
         XCTAssertTrue(html.contains("avatarBubbleText.textContent"))
         XCTAssertTrue(html.contains("source.addEventListener(\"avatar\""))
         XCTAssertTrue(html.contains("cancelAnimationFrame"))
+
+        // The jointed stand-in: every joint the rig writes to must exist.
+        for joint in [
+            "av-root", "av-hips", "av-torso", "av-head",
+            "av-leg-far", "av-shin-far", "av-foot-far",
+            "av-leg-near", "av-shin-near", "av-foot-near",
+            "av-arm-far", "av-fore-far", "av-arm-near", "av-fore-near",
+            "av-eye-far", "av-eye-near", "av-brow-far", "av-brow-near",
+            "av-mouth", "av-mouth-shape", "av-finger", "av-shadow",
+        ] {
+            XCTAssertTrue(html.contains("id=\"\(joint)\""), "rig is missing \(joint)")
+        }
+        XCTAssertTrue(html.contains("const poseFor"))
+        XCTAssertTrue(html.contains("case \"walk\""))
+        // Artwork already facing the direction of travel must not be mirrored.
+        XCTAssertTrue(html.contains("avatarStyle.sheet.facing !== \"left\""))
+        XCTAssertTrue(html.contains("SPRITE_CELLS_PER_SECOND"))
 
         // Motion is driven by one throttled frame loop, never by CSS.
         XCTAssertFalse(html.contains("innerHTML"))

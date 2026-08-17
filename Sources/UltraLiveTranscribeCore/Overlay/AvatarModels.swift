@@ -61,6 +61,23 @@ public struct AvatarZone: Codable, Equatable, Sendable {
     }
 }
 
+/// The direction the character is drawn facing in a sprite sheet. The overlay
+/// mirrors a frame only when the avatar is travelling the other way, so a sheet
+/// drawn facing left must say so or every walk plays backwards.
+public enum AvatarSheetFacing: String, CaseIterable, Codable, Sendable, Identifiable {
+    case left
+    case right
+
+    public var id: String { rawValue }
+
+    public var label: String {
+        switch self {
+        case .left: "Faces left"
+        case .right: "Faces right"
+        }
+    }
+}
+
 /// Frame layout of a sprite sheet. Cells are numbered left to right, top to
 /// bottom, so cell `n` sits at column `n % columns`, row `n / columns`.
 public struct AvatarSheet: Codable, Equatable, Sendable {
@@ -71,6 +88,8 @@ public struct AvatarSheet: Codable, Equatable, Sendable {
     public var rows: Int
     /// Pose name to the cell indices that make up that pose's loop.
     public var poses: [String: [Int]]
+    /// Which way the artwork points before any mirroring.
+    public var facing: AvatarSheetFacing
     /// Bumped whenever the underlying file changes so the page reloads it.
     public var revision: Int
 
@@ -78,8 +97,10 @@ public struct AvatarSheet: Codable, Equatable, Sendable {
         columns: Int = 6,
         rows: Int = 5,
         poses: [String: [Int]]? = nil,
+        facing: AvatarSheetFacing = .right,
         revision: Int = 1
     ) {
+        self.facing = facing
         let clampedColumns = min(max(columns, Self.columnRange.lowerBound), Self.columnRange.upperBound)
         let clampedRows = min(max(rows, Self.rowRange.lowerBound), Self.rowRange.upperBound)
         self.columns = clampedColumns
@@ -159,8 +180,9 @@ public struct AvatarStyle: Codable, Equatable, Sendable {
     public var homeX: Double
     public var homeY: Double
     public var scale: Double
-    /// Sprite ticks per second. Kept low because OBS renders the browser
-    /// source at 15 FPS by default and the page is otherwise static.
+    /// Render ticks per second for the avatar loop. The jointed stand-in is
+    /// procedural so it wants a smoother rate than hand-drawn cells, which
+    /// advance on their own 12-per-second clock.
     public var frameRate: Int
     public var speechBubbles: Bool
     /// Walk to the co-host panel and hand over the new question on arrival.
@@ -179,7 +201,7 @@ public struct AvatarStyle: Codable, Equatable, Sendable {
         homeX: Double = 0.86,
         homeY: Double = 0.74,
         scale: Double = 1,
-        frameRate: Int = 12,
+        frameRate: Int = 20,
         speechBubbles: Bool = true,
         deliversToPanel: Bool = true,
         gestures: Bool = true,
@@ -285,15 +307,15 @@ public enum AvatarSheetLoader {
         path: String,
         columns: Int? = nil,
         rows: Int? = nil,
+        facing: AvatarSheetFacing? = nil,
         revision: Int = 1
     ) -> AvatarSheet {
         let sidecar = sidecar(for: path)
-        let resolvedColumns = columns ?? sidecar?.columns ?? 6
-        let resolvedRows = rows ?? sidecar?.rows ?? 5
         return AvatarSheet(
-            columns: resolvedColumns,
-            rows: resolvedRows,
+            columns: columns ?? sidecar?.columns ?? 6,
+            rows: rows ?? sidecar?.rows ?? 5,
             poses: sidecar?.poses,
+            facing: facing ?? sidecar?.facing ?? .right,
             revision: revision
         )
     }
@@ -302,6 +324,7 @@ public enum AvatarSheetLoader {
         let columns: Int?
         let rows: Int?
         let poses: [String: [Int]]?
+        let facing: AvatarSheetFacing?
     }
 
     private static func sidecar(for path: String) -> Sidecar? {

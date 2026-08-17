@@ -712,7 +712,12 @@ final class AppViewModel: ObservableObject {
 
     /// Adopts a sprite sheet the user picked. The image is validated up front so
     /// a bad file surfaces in the app instead of silently blanking the overlay.
-    func selectAvatarSheet(path: String, columns: Int? = nil, rows: Int? = nil) {
+    func selectAvatarSheet(
+        path: String,
+        columns: Int? = nil,
+        rows: Int? = nil,
+        facing: AvatarSheetFacing? = nil
+    ) {
         do {
             _ = try AvatarSheetLoader.load(path: path)
         } catch {
@@ -725,16 +730,18 @@ final class AppViewModel: ObservableObject {
             path: path,
             columns: columns,
             rows: rows,
+            facing: facing,
             revision: revision
         )
         avatarSheetPath = path
         avatarStyle = style
     }
 
-    /// Re-reads the current sheet with a new grid, keeping every other setting.
-    func updateAvatarSheetGrid(columns: Int, rows: Int) {
+    /// Re-reads the current sheet with a new grid or facing, keeping every
+    /// other setting.
+    func updateAvatarSheet(columns: Int, rows: Int, facing: AvatarSheetFacing) {
         guard let path = avatarSheetPath else { return }
-        selectAvatarSheet(path: path, columns: columns, rows: rows)
+        selectAvatarSheet(path: path, columns: columns, rows: rows, facing: facing)
     }
 
     func clearAvatarSheet() {
