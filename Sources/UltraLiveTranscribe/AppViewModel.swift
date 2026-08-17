@@ -126,7 +126,9 @@ final class AppViewModel: ObservableObject {
     }
     @Published private(set) var avatarSheetPath: String? {
         didSet {
-            defaults.set(avatarSheetPath, forKey: PreferenceKey.avatarSheetPath)
+            // An empty string records "no sheet, by choice", so clearing the
+            // shipped one is not undone by the next launch.
+            defaults.set(avatarSheetPath ?? "", forKey: PreferenceKey.avatarSheetPath)
             overlayServer.setAvatarSheetPath(avatarSheetPath)
         }
     }
@@ -227,31 +229,28 @@ final class AppViewModel: ObservableObject {
         let savedAvatarStyle = defaults.data(forKey: PreferenceKey.avatarStyle)
             .flatMap { try? JSONDecoder().decode(AvatarStyle.self, from: $0) }?
             .clamped ?? AvatarStyle()
-        // A sheet the user moved or deleted between launches falls back to the
-        // built-in vector avatar instead of leaving a dead image reference.
-        let savedSheetPath = defaults.string(forKey: PreferenceKey.avatarSheetPath)
+        // No stored value at all means this install has never chosen: adopt the
+        // sheet shipped with the app. A stored empty string means the user
+        // cleared it deliberately, and a sheet they moved or deleted between
+        // launches falls back to the jointed stand-in rather than a dead image.
+        let storedSheetPath = defaults.object(forKey: PreferenceKey.avatarSheetPath) as? String
+        let savedSheetPath = (storedSheetPath ?? Self.bundledSheetPath)
+            .flatMap { $0.isEmpty ? nil : $0 }
             .flatMap { FileManager.default.isReadableFile(atPath: $0) ? $0 : nil }
 
         self.coHostAgent = CoHostAgent(config: savedCoHostConfig)
         coHostConfig = savedCoHostConfig
         coHostStyle = savedCoHostStyle
         twitchChatConfig = savedTwitchChatConfig
-        avatarStyle = savedSheetPath == nil
-            ? AvatarStyle(
-                enabled: savedAvatarStyle.enabled,
-                placement: savedAvatarStyle.placement,
-                homeX: savedAvatarStyle.homeX,
-                homeY: savedAvatarStyle.homeY,
-                scale: savedAvatarStyle.scale,
-                frameRate: savedAvatarStyle.frameRate,
-                speechBubbles: savedAvatarStyle.speechBubbles,
-                deliversToPanel: savedAvatarStyle.deliversToPanel,
-                gestures: savedAvatarStyle.gestures,
-                chatZone: savedAvatarStyle.chatZone,
-                hostZone: savedAvatarStyle.hostZone,
-                sheet: nil
-            )
-            : savedAvatarStyle
+        var resolvedStyle = savedAvatarStyle
+        if let savedSheetPath {
+            // A sheet adopted from the app bundle has no stored description yet.
+            resolvedStyle.sheet = savedAvatarStyle.sheet
+                ?? AvatarSheetLoader.describe(path: savedSheetPath)
+        } else {
+            resolvedStyle.sheet = nil
+        }
+        avatarStyle = resolvedStyle
         avatarSheetPath = savedSheetPath
 
         latencyPreset = savedLatency
@@ -706,8 +705,29 @@ final class AppViewModel: ObservableObject {
         }
     }
 
+    /// The sprite sheet shipped inside the app bundle. Absent when the raw SPM
+    /// binary is run directly, since only the packaged app carries resources.
+    static var bundledSheetPath: String? {
+        Bundle.main.url(
+            forResource: "cohost",
+            withExtension: "png",
+            subdirectory: "Avatar"
+        )?.path
+    }
+
     var avatarSheetName: String? {
         avatarSheetPath.map { URL(fileURLWithPath: $0).lastPathComponent }
+    }
+
+    var hasBundledAvatarSheet: Bool { Self.bundledSheetPath != nil }
+
+    var isUsingBundledAvatarSheet: Bool {
+        avatarSheetPath != nil && avatarSheetPath == Self.bundledSheetPath
+    }
+
+    func useBundledAvatarSheet() {
+        guard let path = Self.bundledSheetPath else { return }
+        selectAvatarSheet(path: path)
     }
 
     /// Adopts a sprite sheet the user picked. The image is validated up front so

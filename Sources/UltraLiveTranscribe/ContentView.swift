@@ -562,19 +562,28 @@ struct ContentView: View {
                     Button("Choose Sprite Sheet…") { chooseAvatarSheet() }
                         .buttonStyle(.bordered)
                         .controlSize(.small)
+                    if model.hasBundledAvatarSheet, !model.isUsingBundledAvatarSheet {
+                        Button("Use Shipped") { model.useBundledAvatarSheet() }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                    }
                     if model.avatarSheetName != nil {
                         Button("Clear") { model.clearAvatarSheet() }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
                     }
                 }
-                if let name = model.avatarSheetName {
+                if model.isUsingBundledAvatarSheet {
+                    Text("Using the sheet shipped with the app.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                } else if let name = model.avatarSheetName {
                     Text(name)
                         .font(.system(size: 11, design: .monospaced))
                         .lineLimit(1)
                         .truncationMode(.middle)
                 } else {
-                    Text("No sheet selected — using the built-in vector co-host.")
+                    Text("No sheet selected — using the built-in jointed co-host.")
                         .font(.caption2)
                         .foregroundStyle(.secondary)
                 }

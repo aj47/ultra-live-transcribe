@@ -132,10 +132,12 @@ the amber **CHAT** and **ME** boxes over your chat widget and facecam, and drag
 their corner grips to resize. Dragging the avatar itself parks it there and
 switches **Spot** to the fixed placement.
 
-Without a sprite sheet the overlay draws a built-in jointed character. It is a
-small skeleton — hips, torso, head, two arms and two legs, each a nested SVG
-group — posed by code every tick, so the walk cycle, gestures, blinks and mouth
-shapes are generated rather than drawn, at any resolution and in any direction.
+The app ships with a sprite sheet in `Resources/Avatar` and adopts it on first
+launch, so turning the avatar on is all that is needed. **Clear** drops back to
+the built-in jointed character — a small skeleton of hips, torso, head, two arms
+and two legs, each a nested SVG group, posed by code every tick, so its walk
+cycle, gestures, blinks and mouth shapes are generated rather than drawn.
+**Use Shipped** restores the packaged sheet.
 
 To use your own art instead, choose **Choose Sprite Sheet…** and pick a PNG,
 WebP, JPEG, or GIF of equal-sized cells numbered left to right, top to bottom.

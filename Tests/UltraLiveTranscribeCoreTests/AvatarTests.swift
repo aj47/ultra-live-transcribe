@@ -141,6 +141,36 @@ final class AvatarTests: XCTestCase {
         XCTAssertEqual(overridden.rows, 5)
     }
 
+    func testShippedSheetAndSidecarAgreeWithEachOther() throws {
+        let resources = URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent()   // UltraLiveTranscribeCoreTests
+            .deletingLastPathComponent()   // Tests
+            .deletingLastPathComponent()   // package root
+            .appendingPathComponent("Resources/Avatar")
+        let sheetURL = resources.appendingPathComponent("cohost.png")
+        try XCTSkipUnless(
+            FileManager.default.fileExists(atPath: sheetURL.path),
+            "Run from a checkout that still has Resources/Avatar."
+        )
+
+        let loaded = try AvatarSheetLoader.load(path: sheetURL.path)
+        XCTAssertEqual(loaded.contentType, "image/png")
+        XCTAssertLessThanOrEqual(loaded.data.count, AvatarSheetLoader.maximumBytes)
+
+        let sheet = AvatarSheetLoader.describe(path: sheetURL.path)
+        XCTAssertEqual(sheet.columns, 6)
+        XCTAssertEqual(sheet.rows, 5)
+        // The artwork walks to the left; saying otherwise moonwalks the avatar.
+        XCTAssertEqual(sheet.facing, .left)
+        XCTAssertEqual(sheet.poses["walk"], [12, 13, 14, 15, 16, 17])
+        for name in ["idle", "walk", "talk", "point", "approve", "wave", "cheer", "shock"] {
+            let frames = try XCTUnwrap(sheet.poses[name], "shipped sheet lost \(name)")
+            for frame in frames {
+                XCTAssertTrue((0..<30).contains(frame), "\(name) frame \(frame) is off the sheet")
+            }
+        }
+    }
+
     func testAvatarFrameIsItsOwnSSEEvent() throws {
         let style = AvatarStyle(enabled: true, placement: .host, scale: 1.25)
         let frame = try XCTUnwrap(
