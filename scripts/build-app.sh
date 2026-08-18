@@ -8,6 +8,20 @@ bundle_dir="$project_dir/.build/app/Ultra Live Transcribe.app"
 info_plist="$project_dir/Resources/UltraLiveTranscribe-Info.plist"
 entitlements="$project_dir/Resources/UltraLiveTranscribe.entitlements"
 
+# A stable signing identity is essential for macOS privacy grants and Keychain
+# access to survive rebuilds. Prefer an explicit override, then the first
+# locally installed Developer ID Application identity. Ad-hoc signing remains
+# a fallback for contributors who do not have a signing certificate.
+signing_identity=${CODE_SIGN_IDENTITY:-}
+if [[ -z "$signing_identity" ]]; then
+    signing_identity=$(security find-identity -v -p codesigning 2>/dev/null \
+        | sed -n 's/.*"\(Developer ID Application:[^"]*\)".*/\1/p' \
+        | head -n 1)
+fi
+if [[ -z "$signing_identity" ]]; then
+    signing_identity="-"
+fi
+
 plutil -lint "$info_plist" >/dev/null
 plutil -lint "$entitlements" >/dev/null
 
@@ -35,10 +49,11 @@ chmod 0755 "$bundle_dir/Contents/MacOS/UltraLiveTranscribe"
 codesign \
     --force \
     --deep \
-    --sign - \
+    --sign "$signing_identity" \
     --timestamp=none \
     --options runtime \
     --entitlements "$entitlements" \
     "$bundle_dir" >/dev/null
 codesign --verify --deep --strict "$bundle_dir"
+print -u2 "Signed with: $signing_identity"
 print "$bundle_dir"

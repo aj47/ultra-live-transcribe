@@ -490,7 +490,7 @@ final class AppViewModel: ObservableObject {
                 userCode: authorization.userCode,
                 verificationURI: authorization.verificationURI
             )
-            NSWorkspace.shared.open(authorization.verificationURI)
+            openBrowserURL(authorization.verificationURI)
             twitchAuthorizationTask = Task { @MainActor [weak self] in
                 await self?.pollTwitchAuthorization(authorization, clientID: clientID)
             }
@@ -513,7 +513,7 @@ final class AppViewModel: ObservableObject {
 
     func openTwitchAuthorizationPage() {
         guard let twitchAuthorizationURL else { return }
-        NSWorkspace.shared.open(twitchAuthorizationURL)
+        openBrowserURL(twitchAuthorizationURL)
     }
 
     private func restoreTwitchSessionIfPossible() async {
@@ -524,12 +524,22 @@ final class AppViewModel: ObservableObject {
         twitchConnectionState = .connecting
         do {
             try await establishTwitchSession(storedTokens, clientID: clientID)
-        } catch {
+        } catch let error as TwitchAPIError where error.isUnauthorized {
+            // Only revoked/expired credentials justify removing the Keychain
+            // item. Network and service failures should not force the user
+            // through OAuth again on the next launch.
             twitchTokenStore.delete(clientID: clientID)
             twitchTokens = nil
             twitchSender = nil
             twitchBroadcaster = nil
             twitchConnectionState = .error("Reconnect Twitch to resume chat posting.")
+        } catch {
+            twitchTokens = nil
+            twitchSender = nil
+            twitchBroadcaster = nil
+            twitchConnectionState = .error(
+                "Could not reach Twitch. Your saved connection was kept; retry after the service is available."
+            )
         }
     }
 
@@ -798,12 +808,33 @@ final class AppViewModel: ObservableObject {
 
     func openOverlay(editor: Bool = false) {
         guard editor else {
-            NSWorkspace.shared.open(overlayURL)
+            openBrowserURL(overlayURL)
             return
         }
         var components = URLComponents(url: overlayURL, resolvingAgainstBaseURL: false)
         components?.queryItems = [URLQueryItem(name: "edit", value: "1")]
-        NSWorkspace.shared.open(components?.url ?? overlayURL)
+        openBrowserURL(components?.url ?? overlayURL)
+    }
+
+    /// Opens web flows in Chrome when it is installed and visibly activates
+    /// the browser. Falling back to the user's default browser keeps the app
+    /// usable on Macs without Chrome.
+    private func openBrowserURL(_ url: URL) {
+        let configuration = NSWorkspace.OpenConfiguration()
+        configuration.activates = true
+
+        if let chromeURL = NSWorkspace.shared.urlForApplication(
+            withBundleIdentifier: "com.google.Chrome"
+        ) {
+            NSWorkspace.shared.open(
+                [url],
+                withApplicationAt: chromeURL,
+                configuration: configuration
+            )
+            return
+        }
+
+        NSWorkspace.shared.open(url, configuration: configuration)
     }
     func dismissError() {
         showingError = false

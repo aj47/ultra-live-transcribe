@@ -32,6 +32,12 @@ The bundle is created at `.build/app/Ultra Live Transcribe.app`. Use this
 bundle for real capture so macOS attaches microphone permission to the stable
 bundle identifier `com.techfren.ultralivetranscribe`.
 
+When a Developer ID Application certificate is installed, the build script
+uses it automatically so Screen Recording permission and Twitch Keychain access
+survive rebuilds. Set `CODE_SIGN_IDENTITY` to choose another identity. Machines
+without a certificate fall back to ad-hoc signing and may need to grant privacy
+permissions again after rebuilding.
+
 For a complete UI and overlay smoke test that requires neither microphone
 permission nor a model download:
 
