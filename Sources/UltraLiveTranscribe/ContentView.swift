@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 import UltraLiveTranscribeCore
 
 struct ContentView: View {
@@ -481,6 +482,10 @@ struct ContentView: View {
 
                 Divider()
 
+                avatarSettings
+
+                Divider()
+
                 twitchChatSettings
 
                 Divider()
@@ -505,6 +510,165 @@ struct ContentView: View {
             .padding(18)
         }
         .frame(width: 380, height: 720)
+    }
+
+    private var avatarSettings: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text("CO-HOST AVATAR")
+                    .font(.system(size: 10, weight: .semibold, design: .monospaced))
+                    .tracking(0.85)
+                    .foregroundStyle(.secondary)
+                Text("Stands in the free space of your scene, walks over to hand the panel each new question, and points things out.")
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            Toggle("Show Avatar", isOn: $model.avatarStyle.enabled)
+                .toggleStyle(.switch)
+                .font(.caption)
+
+            VStack(alignment: .leading, spacing: 4) {
+                Picker("Spot", selection: $model.avatarStyle.placement) {
+                    ForEach(AvatarPlacement.allCases) { placement in
+                        Text(placement.label).tag(placement)
+                    }
+                }
+                .pickerStyle(.menu)
+                .font(.caption)
+                Text(model.avatarStyle.placement.detail)
+                    .font(.caption2)
+                    .foregroundStyle(.secondary)
+            }
+
+            VStack(alignment: .leading, spacing: 7) {
+                settingLabel(
+                    "Size",
+                    value: "\(Int((model.avatarStyle.scale * 100).rounded()))%"
+                )
+                Slider(
+                    value: $model.avatarStyle.scale,
+                    in: AvatarStyle.scaleRange,
+                    step: 0.05
+                )
+                .accessibilityLabel("Avatar size")
+                .accessibilityValue("\(Int((model.avatarStyle.scale * 100).rounded())) percent")
+            }
+
+            Toggle("Speech Bubble", isOn: $model.avatarStyle.speechBubbles)
+                .toggleStyle(.switch)
+                .font(.caption)
+            Toggle("Walk Questions To The Panel", isOn: $model.avatarStyle.deliversToPanel)
+                .toggleStyle(.switch)
+                .font(.caption)
+            Toggle("Point Things Out", isOn: $model.avatarStyle.gestures)
+                .toggleStyle(.switch)
+                .font(.caption)
+
+            VStack(alignment: .leading, spacing: 6) {
+                HStack(spacing: 8) {
+                    Button("Choose Sprite Sheet…") { chooseAvatarSheet() }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                    if model.hasBundledAvatarSheet, !model.isUsingBundledAvatarSheet {
+                        Button("Use Shipped") { model.useBundledAvatarSheet() }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                    }
+                    if model.avatarSheetName != nil {
+                        Button("Clear") { model.clearAvatarSheet() }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                    }
+                }
+                if model.isUsingBundledAvatarSheet {
+                    Text("Using the sheet shipped with the app.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                } else if let name = model.avatarSheetName {
+                    Text(name)
+                        .font(.system(size: 11, design: .monospaced))
+                        .lineLimit(1)
+                        .truncationMode(.middle)
+                } else {
+                    Text("No sheet selected — using the built-in jointed co-host.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+                if let sheet = model.avatarStyle.sheet {
+                    Stepper(value: avatarSheetColumnsBinding, in: AvatarSheet.columnRange) {
+                        settingLabel("Columns", value: "\(sheet.columns)")
+                    }
+                    Stepper(value: avatarSheetRowsBinding, in: AvatarSheet.rowRange) {
+                        settingLabel("Rows", value: "\(sheet.rows)")
+                    }
+                    Picker("Artwork", selection: avatarSheetFacingBinding) {
+                        ForEach(AvatarSheetFacing.allCases) { facing in
+                            Text(facing.label).tag(facing)
+                        }
+                    }
+                    .pickerStyle(.segmented)
+                    .font(.caption)
+                    .help("Which way the character is drawn before the overlay mirrors it")
+                    Text("Row 1 is the turnaround, row 2 the gestures, row 3 the walk cycle. Drop a matching \(sheetSidecarName) beside the image to remap poses.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
+            }
+
+            Text("Open Edit Preview to drag the avatar and the amber chat/me zones it keeps clear of.")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+    }
+
+    private var sheetSidecarName: String {
+        guard let name = model.avatarSheetName else { return "sheet.json" }
+        return (name as NSString).deletingPathExtension + ".json"
+    }
+
+    private func chooseAvatarSheet() {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        panel.canChooseFiles = true
+        panel.allowedContentTypes = [.png, .jpeg, .gif, .webP]
+        panel.message = "Choose a co-host sprite sheet (PNG, WebP, JPEG, or GIF)."
+        guard panel.runModal() == .OK, let url = panel.url else { return }
+        model.selectAvatarSheet(path: url.path)
+    }
+
+    private var avatarSheetColumnsBinding: Binding<Int> {
+        Binding(
+            get: { model.avatarStyle.sheet?.columns ?? 6 },
+            set: { model.updateAvatarSheet(
+                columns: $0,
+                rows: model.avatarStyle.sheet?.rows ?? 5,
+                facing: model.avatarStyle.sheet?.facing ?? .right
+            )}
+        )
+    }
+
+    private var avatarSheetRowsBinding: Binding<Int> {
+        Binding(
+            get: { model.avatarStyle.sheet?.rows ?? 5 },
+            set: { model.updateAvatarSheet(
+                columns: model.avatarStyle.sheet?.columns ?? 6,
+                rows: $0,
+                facing: model.avatarStyle.sheet?.facing ?? .right
+            )}
+        )
+    }
+
+    private var avatarSheetFacingBinding: Binding<AvatarSheetFacing> {
+        Binding(
+            get: { model.avatarStyle.sheet?.facing ?? .right },
+            set: { model.updateAvatarSheet(
+                columns: model.avatarStyle.sheet?.columns ?? 6,
+                rows: model.avatarStyle.sheet?.rows ?? 5,
+                facing: $0
+            )}
+        )
     }
 
     private var twitchChatSettings: some View {

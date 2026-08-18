@@ -128,13 +128,14 @@ Keep the app running, then add an OBS **Browser Source** with:
 
 The page defaults to a transparent background, two centered white lines, and a
 dark outline. **Style** in the app adjusts line count, font size, alignment, and
-background opacity live. It contains no external fonts, animation, or remote
+background opacity live. It contains no external fonts, CSS animation, or remote
 assets, and inserts captions with `textContent`.
 
 The loopback-only server accepts GET requests at:
 
 - `GET /overlay` — embedded HTML/CSS/JavaScript page
 - `GET /events` — reconnecting Server-Sent Events stream
+- `GET /avatar/sheet` — the sprite sheet you selected, if any
 - `GET /healthz` — bounded diagnostic snapshot
 
 SSE snapshots have exactly
@@ -145,6 +146,76 @@ Requests are limited to 8 KiB, responses disable caching, and the server binds
 only to `127.0.0.1` with no CORS access.
 
 See the official [OBS Browser Source guide](https://obsproject.com/kb/browser-source).
+
+## Co-host avatar
+
+**Co-host → Show Avatar** puts the co-host on screen inside the same browser
+source. It is off by default; while it is off the overlay stays completely
+static and no frame loop runs.
+
+What it does:
+
+- **Finds free space.** Every few seconds it scores a grid of standing spots
+  against everything already using the canvas — the caption box, the co-host
+  panel, and the chat and facecam zones you marked — then walks to the emptiest
+  one. **Spot** pins that behaviour instead: beside chat, beside you, beside the
+  panel, or a fixed place you dragged it to.
+- **Delivers questions.** When the agent produces a new question the avatar
+  walks to the co-host panel, taps it, and the panel updates on arrival. The
+  question is never held back longer than five seconds, and turning off
+  **Walk Questions To The Panel** updates the panel immediately as before.
+- **Speaks.** The new question also appears in a speech bubble beside the
+  avatar for a few seconds, inserted with `textContent` like the captions.
+- **Points things out.** Occasionally it points at the live caption box or the
+  co-host panel and outlines it. Turn this off with **Point Things Out**.
+
+Mark out the parts of your scene that are already busy in **Edit Preview**: drag
+the amber **CHAT** and **ME** boxes over your chat widget and facecam, and drag
+their corner grips to resize. Dragging the avatar itself parks it there and
+switches **Spot** to the fixed placement.
+
+The app ships with a sprite sheet in `Resources/Avatar` and adopts it on first
+launch, so turning the avatar on is all that is needed. **Clear** drops back to
+the built-in jointed character — a small skeleton of hips, torso, head, two arms
+and two legs, each a nested SVG group, posed by code every tick, so its walk
+cycle, gestures, blinks and mouth shapes are generated rather than drawn.
+**Use Shipped** restores the packaged sheet.
+
+To use your own art instead, choose **Choose Sprite Sheet…** and pick a PNG,
+WebP, JPEG, or GIF of equal-sized cells numbered left to right, top to bottom.
+The default mapping follows the usual character-sheet layout:
+
+| Row | Contents |
+| --- | --- |
+| 1 | Turnaround — front, three-quarter, side, back |
+| 2 | Idle, cheer, wave, thumbs up, point, surprised |
+| 3 | Walk cycle (played in order) |
+| 4+ | Unused unless a sidecar file maps them |
+
+Set **Columns** and **Rows** to match your sheet, and **Artwork** to the
+direction the character is drawn facing — the overlay mirrors a frame only when
+the avatar travels the other way, so a left-facing sheet marked as right-facing
+walks backwards the whole time.
+
+For a sheet laid out differently, drop a JSON file with the same name beside the
+image — for `cohost.png`, a `cohost.json` of:
+
+```json
+{"columns": 6, "rows": 5, "facing": "left", "poses": {"idle": [6], "walk": [12, 13, 14, 15, 16, 17], "point": [10]}}
+```
+
+Recognised poses are `idle`, `walk`, `talk`, `wave`, `point`, `cheer`,
+`approve`, `shock`, `side`, and `back`; unknown names and out-of-range cells are
+ignored. Repeat a cell to hold it longer — `"talk": [24, 24, 24, 26, 26, 26]`
+flaps a mouth at about 2 Hz. The image is served from `127.0.0.1` only, is
+capped at 8 MB, must still have an image extension when requested, and its path
+stays in the app — the page is told the grid and poses, never the file location.
+
+Motion is driven by one throttled `requestAnimationFrame` loop, not by CSS
+animation, so an OBS Browser Source renders it without extra redraw pressure.
+The loop runs at 20 ticks per second for the jointed character; hand-drawn cells
+advance on their own 12-per-second clock so a walk cycle keeps its timing
+whatever the tick rate. The loop stops the moment the avatar is hidden.
 
 ## Caption OBS audio with BlackHole
 

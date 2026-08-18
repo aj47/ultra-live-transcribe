@@ -1,0 +1,17 @@
+{
+  "columns": 6,
+  "rows": 5,
+  "facing": "left",
+  "poses": {
+    "idle": [6],
+    "walk": [12, 13, 14, 15, 16, 17],
+    "talk": [24, 24, 24, 26, 26, 26],
+    "wave": [8],
+    "point": [10],
+    "cheer": [7],
+    "approve": [9],
+    "shock": [11],
+    "side": [2],
+    "back": [3]
+  }
+}

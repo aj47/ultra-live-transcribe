@@ -25,6 +25,7 @@ rm -rf "$bundle_dir"
 mkdir -p "$bundle_dir/Contents/MacOS" "$bundle_dir/Contents/Resources"
 ditto "$binary_dir/UltraLiveTranscribe" "$bundle_dir/Contents/MacOS/UltraLiveTranscribe"
 ditto "$info_plist" "$bundle_dir/Contents/Info.plist"
+ditto "$project_dir/Resources/Avatar" "$bundle_dir/Contents/Resources/Avatar"
 ditto "$project_dir/LICENSE" "$bundle_dir/Contents/Resources/LICENSE.txt"
 ditto "$project_dir/THIRD_PARTY_NOTICES.md" "$bundle_dir/Contents/Resources/THIRD_PARTY_NOTICES.md"
 ditto "$project_dir/Resources/UltraLiveTranscribeExaSearchExtension.ts" \
