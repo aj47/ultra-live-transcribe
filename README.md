@@ -38,6 +38,12 @@ survive rebuilds. Set `CODE_SIGN_IDENTITY` to choose another identity. Machines
 without a certificate fall back to ad-hoc signing and may need to grant privacy
 permissions again after rebuilding.
 
+Twitch access and refresh tokens stay in macOS Keychain; the public Client ID,
+channel, and posting preference stay in app preferences. Rebuilding does not
+clear either store. A transient Twitch or network error keeps the saved token
+for the next retry, while an explicitly revoked token asks for authorization
+again.
+
 For a complete UI and overlay smoke test that requires neither microphone
 permission nor a model download:
 

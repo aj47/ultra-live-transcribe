@@ -99,6 +99,10 @@ final class AppViewModel: ObservableObject {
         didSet {
             if let data = try? JSONEncoder().encode(twitchChatConfig) {
                 defaults.set(data, forKey: PreferenceKey.twitchChatConfig)
+                // Local development replaces and relaunches the bundle often.
+                // Flush public connection metadata immediately so a quick
+                // rebuild cannot lose the Client ID or destination channel.
+                defaults.synchronize()
             }
             let destinationChanged = oldValue.clientID != twitchChatConfig.clientID
                 || oldValue.channelLogin != twitchChatConfig.channelLogin
